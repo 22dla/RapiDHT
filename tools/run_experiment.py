@@ -18,7 +18,7 @@ A config (experiments/*.toml) names the script and its arguments, seed included:
 --set key=value overrides an argument for this run (the override is recorded). The output
 goes to the console and to <out>/<date>_<host>_<name>.txt, default experiments/results/;
 beside it <...>.meta.json holds the command, the effective arguments, the git commit (and
-whether tracked files had uncommitted changes), the script's own SHA-256, Python and module
+whether tracked files had uncommitted changes, both as the run starts), the script's own SHA-256, Python and module
 versions, whether rapidht sees
 a GPU, the host, the start time, the duration, the exit code and the output's SHA-256.
 Run it with the interpreter that has rapidht installed, e.g. hno-porous/.venv/bin/python.
@@ -135,6 +135,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"data set {name} is not complete: python3 tools/fetch_data.py fetch {name}", file=sys.stderr)
             return 2
 
+    # The tree as the run starts: an edit made while it runs is not part of it.
+    commit = git("rev-parse", "HEAD")
+    dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
     started = dt.datetime.now().astimezone()
     host = socket.gethostname()
     name = opts.config.stem
@@ -157,8 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         "args": args,
         "overrides": dict(opts.overrides),
         "command": cmd[1:],  # without the interpreter's path, which is per machine
-        "git_commit": git("rev-parse", "HEAD"),
-        "git_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+        "git_commit": commit,
+        "git_dirty": dirty,
         "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest(),
         "versions": versions(list(experiment.get("needs", []))),
         "rapidht_gpu": gpu(),
