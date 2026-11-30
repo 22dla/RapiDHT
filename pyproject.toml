@@ -1,5 +1,6 @@
 # The Python package: `pip install .` (or `uv pip install -e .`) builds the CPU library
 # and the nanobind module through CMake. The C++ build itself does not need this file.
+# RAPIDHT_CUDA=1 pip install . builds the CUDA backend in as well (B-601, third part).
 
 [build-system]
 requires = ["scikit-build-core>=0.10", "nanobind>=2.4"]
@@ -33,6 +34,15 @@ RAPIDHT_BUILD_PYTHON = "ON"
 RAPIDHT_BUILD_TESTS = "OFF"
 RAPIDHT_WITH_CUDA = "OFF"
 RAPIDHT_WITH_MPI = "OFF"
+
+# RAPIDHT_CUDA=1: the GPU path for CUDA arrays (PyTorch, CuPy), code for the card in this
+# machine (native: all-major has no sm_86, and an RTX 3060 Ti then runs sm_80 code 19 %
+# slower), in a build directory of its own so the CPU build's cache is not overwritten.
+# An override replaces the whole cmake.define table, so every entry is repeated here.
+[[tool.scikit-build.overrides]]
+if.env.RAPIDHT_CUDA = true
+build-dir = "build-python/cuda-{wheel_tag}"
+cmake.define = { RAPIDHT_BUILD_PYTHON = "ON", RAPIDHT_BUILD_TESTS = "OFF", RAPIDHT_WITH_CUDA = "ON", RAPIDHT_WITH_MPI = "OFF", CMAKE_CUDA_ARCHITECTURES = "native" }
 
 [tool.ruff]
 line-length = 120

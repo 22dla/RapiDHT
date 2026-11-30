@@ -11,9 +11,16 @@
  * height = n1, depth = n0 (the last axis is the fastest in both); (n0, n1) is
  * width = n1, height = n0, depth = 0, and (n0,) is width = n0. The extents arrive
  * here already in C++ order, (width, height, depth) with 0 for an absent axis.
+ *
+ * The transforms and the circular convolution also take arrays on a CUDA device (B-601,
+ * third part): a PyTorch or CuPy tensor arrives through DLPack, DeviceVolume::Wrap makes
+ * a view of its memory, and Modes::GPUFactored works on it in place. Leading axes beyond
+ * the transform's are a batch: the volumes one after another in memory.
  */
 
+#include <rapidht/config_flags.h>
 #include <rapidht/convolution.h>
+#include <rapidht/device_volume.h>
 #include <rapidht/filters.h>
 #include <rapidht/minkowski.h>
 #include <rapidht/transform.h>
@@ -102,21 +109,89 @@ NumpyArray<T> ToNumpy(std::vector<T>&& values, size_t width, size_t height, size
     return NumpyArray<T>(heap->data(), shape.size(), shape.data(), owner);
 }
 
-/// The transform and its element count, for the size checks.
+/// The same on a CUDA device (DLPack: PyTorch, CuPy).
+template <typename T>
+using DeviceArray = nb::ndarray<T, nb::c_contig, nb::device::cuda>;
+
+/// Calls f on each volume of `size` elements in an array of `total`: a batch along the
+/// leading axes, which the Python side has checked against the transform's shape.
+template <typename T, typename F>
+void EachVolume(T* data, size_t total, size_t size, const char* caller, F&& f)
+{
+    if (total == 0 || total % size != 0) {
+        throw std::invalid_argument(std::string(caller) + ": the array has " + std::to_string(total)
+                                    + " elements, not a whole number of volumes of " + std::to_string(size) + ".");
+    }
+    for (size_t offset = 0; offset < total; offset += size) {
+        f(data + offset);
+    }
+}
+
+/// The same on the device: each volume through a view of the caller's memory.
+template <typename T, typename F>
+void EachDeviceVolume(T* data, size_t total, size_t size, const char* caller, F&& f)
+{
+    EachVolume(data, total, size, caller, [&](T* p) {
+        DeviceVolume<T> view = DeviceVolume<T>::Wrap(p, size);
+        f(view);
+    });
+}
+
+/// The transforms of one shape: the CPU one and the device one, each made on first use.
 template <typename T>
 struct Transform {
-    HartleyTransform<T> transform;
-    size_t size;
-    Transform(size_t w, size_t h, size_t d): transform(w, h, d, Modes::CPU), size(w * AtLeastOne(h) * AtLeastOne(d)) { }
+    size_t width, height, depth, size;
+    std::unique_ptr<HartleyTransform<T>> cpu, gpu;
+
+    Transform(size_t w, size_t h, size_t d): width(w), height(h), depth(d), size(w * AtLeastOne(h) * AtLeastOne(d)) { }
+
+    HartleyTransform<T>& Cpu()
+    {
+        if (!cpu) {
+            cpu = std::make_unique<HartleyTransform<T>>(width, height, depth, Modes::CPU);
+        }
+        return *cpu;
+    }
+
+    HartleyTransform<T>& Gpu()
+    {
+        if (!gpu) {
+            gpu = std::make_unique<HartleyTransform<T>>(width, height, depth, Modes::GPUFactored);
+        }
+        return *gpu;
+    }
 };
 
 /// A circular convolution: the separable path for a kernel even along every axis, the
-/// true transform for any other.
+/// true transform for any other; on the CPU and on the device, each set up on first use.
 template <typename T>
 struct Circular {
-    std::unique_ptr<EvenKernelConvolution<T>> even;
-    std::unique_ptr<CircularConvolution<T>> general;
-    size_t size;
+    size_t width, height, depth, size;
+    bool even;
+    std::vector<T> kernel;
+    std::unique_ptr<EvenKernelConvolution<T>> evenCpu, evenGpu;
+    std::unique_ptr<CircularConvolution<T>> generalCpu, generalGpu;
+
+    template <typename Even, typename General, typename Data>
+    void Apply(Modes mode, std::unique_ptr<Even>& e, std::unique_ptr<General>& g, Data& data)
+    {
+        if (even) {
+            if (!e) {
+                e = std::make_unique<Even>(width, height, depth, mode);
+                e->SetKernel(kernel.data(), 0.0);
+            }
+            e->Apply(data);
+        } else {
+            if (!g) {
+                g = std::make_unique<General>(width, height, depth, mode);
+                g->SetKernel(kernel.data());
+            }
+            g->Apply(data);
+        }
+    }
+
+    void ApplyCpu(T* data) { Apply(Modes::CPU, evenCpu, generalCpu, data); }
+    void ApplyGpu(DeviceVolume<T>& data) { Apply(Modes::GPUFactored, evenGpu, generalGpu, data); }
 };
 
 template <typename T>
@@ -130,23 +205,35 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(nb::init<size_t, size_t, size_t>())
         .def(
             "forward",
-            [](Tr& t, Array<T> a) {
-                CheckSize(a, t.size, "dht");
-                t.transform.ForwardTransform(a.data());
-            },
+            [](Tr& t, Array<T> a) { EachVolume(a.data(), a.size(), t.size, "dht", [&](T* p) { t.Cpu().ForwardTransform(p); }); },
             release)
         .def(
             "inverse",
-            [](Tr& t, Array<T> a) {
-                CheckSize(a, t.size, "idht");
-                t.transform.InverseTransform(a.data());
-            },
+            [](Tr& t, Array<T> a) { EachVolume(a.data(), a.size(), t.size, "idht", [&](T* p) { t.Cpu().InverseTransform(p); }); },
             release)
         .def(
             "separable",
             [](Tr& t, Array<T> a) {
-                CheckSize(a, t.size, "separable_dht");
-                t.transform.ForwardSeparable(a.data());
+                EachVolume(a.data(), a.size(), t.size, "separable_dht", [&](T* p) { t.Cpu().ForwardSeparable(p); });
+            },
+            release)
+        .def(
+            "forward",
+            [](Tr& t, DeviceArray<T> a) {
+                EachDeviceVolume(a.data(), a.size(), t.size, "dht", [&](DeviceVolume<T>& v) { t.Gpu().ForwardTransform(v); });
+            },
+            release)
+        .def(
+            "inverse",
+            [](Tr& t, DeviceArray<T> a) {
+                EachDeviceVolume(a.data(), a.size(), t.size, "idht", [&](DeviceVolume<T>& v) { t.Gpu().InverseTransform(v); });
+            },
+            release)
+        .def(
+            "separable",
+            [](Tr& t, DeviceArray<T> a) {
+                EachDeviceVolume(
+                    a.data(), a.size(), t.size, "separable_dht", [&](DeviceVolume<T>& v) { t.Gpu().ForwardSeparable(v); });
             },
             release);
 
@@ -155,28 +242,24 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def("__init__",
             [](Circ* self, size_t w, size_t h, size_t d, ConstArray<T> kernel) {
                 // Everything that can throw before the placement new, which must not.
-                Circ c;
-                c.size = w * AtLeastOne(h) * AtLeastOne(d);
+                Circ c { w, h, d, w * AtLeastOne(h) * AtLeastOne(d), false, {}, {}, {}, {}, {} };
                 CheckSize(kernel, c.size, "CircularConvolution");
-                if (IsEvenPerAxis(kernel.data(), w, h, d, 0.0)) {
-                    c.even = std::make_unique<EvenKernelConvolution<T>>(w, h, d, Modes::CPU);
-                    c.even->SetKernel(kernel.data(), 0.0);
-                } else {
-                    c.general = std::make_unique<CircularConvolution<T>>(w, h, d, Modes::CPU);
-                    c.general->SetKernel(kernel.data());
-                }
+                c.even = IsEvenPerAxis(kernel.data(), w, h, d, 0.0);
+                c.kernel.assign(kernel.data(), kernel.data() + kernel.size());
                 new (self) Circ(std::move(c));
             })
-        .def_prop_ro("separable", [](const Circ& c) { return static_cast<bool>(c.even); })
+        .def_prop_ro("separable", [](const Circ& c) { return c.even; })
         .def(
             "apply",
             [](Circ& c, Array<T> a) {
-                CheckSize(a, c.size, "CircularConvolution");
-                if (c.even) {
-                    c.even->Apply(a.data());
-                } else {
-                    c.general->Apply(a.data());
-                }
+                EachVolume(a.data(), a.size(), c.size, "CircularConvolution", [&](T* p) { c.ApplyCpu(p); });
+            },
+            release)
+        .def(
+            "apply",
+            [](Circ& c, DeviceArray<T> a) {
+                EachDeviceVolume(
+                    a.data(), a.size(), c.size, "CircularConvolution", [&](DeviceVolume<T>& v) { c.ApplyGpu(v); });
             },
             release);
 
@@ -298,6 +381,8 @@ void BindTyped(nb::module_& m, const char* suffix)
 NB_MODULE(_rapidht, m)
 {
     m.doc() = "RapiDHT core bindings; use the rapidht package, not this module.";
+
+    m.def("gpu_available", [] { return kCudaEnabled && IsGpuAvailable(); });
 
     m.def("configuration_weights", [](unsigned n, bool kuhn) {
         const MinkowskiValues w = MinkowskiConfigurationWeights(n, Adjacency(kuhn));

@@ -129,7 +129,7 @@ bg=#FFFFFF</panel_attributes>
       <x>900</x>
       <y>70</y>
       <w>390</w>
-      <h>180</h>
+      <h>210</h>
     </coordinates>
     <panel_attributes>*DeviceVolume&lt;T&gt;*
 «a volume kept in GPU memory; T = float | double | uint8_t | uint16_t»
@@ -137,6 +137,8 @@ bg=#FFFFFF</panel_attributes>
 -impl: unique_ptr&lt;Impl&gt;
 --
 +DeviceVolume(count)
++Wrap(device: T*, count): DeviceVolume  «static; a view of the caller's memory (torch, CuPy)»
++OwnsMemory(): bool
 +Upload(host: const T*)
 +Download(host: T*) const
 +Size(): size_t
@@ -310,11 +312,12 @@ bg=#FFFFFF</panel_attributes>
       <x>900</x>
       <y>1020</y>
       <w>390</w>
-      <h>90</h>
+      <h>105</h>
     </coordinates>
     <panel_attributes>*DeviceVolume&lt;T&gt;::Impl*
 --
-+storage: DeviceArray&lt;T&gt;
++storage: unique_ptr&lt;DeviceArray&lt;T&gt;&gt;  — empty for a view
++data: T*
 +count: size_t
 bg=#FFFFFF</panel_attributes>
     <additional_attributes/>

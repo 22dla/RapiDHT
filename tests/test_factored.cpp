@@ -12,6 +12,7 @@
 #include "internal/factored.h"
 #include "internal/integer_convert.h"
 
+#include <rapidht/convolution.h>
 #include <rapidht/device_volume.h>
 #include <rapidht/transform.h>
 #ifdef RAPIDHT_WITH_CUDA
@@ -857,5 +858,86 @@ TEST(Factored, IntegerRoundTripIsExact_GPU)
         ExpectRoundTripIsExact<uint16_t>(n, false);
         ExpectRoundTripIsExact<uint16_t>(n, true);
     }
+}
+
+/*
+ * B-601, part 3: DeviceVolume::Wrap -- a view of memory the caller owns (a
+ * PyTorch or CuPy tensor) -- transforms and convolves in place, against the
+ * O(N^2) definitions; the memory outlives the view.
+ */
+namespace {
+
+template <typename T>
+void ExpectWrappedMemoryWorksInPlace(size_t width, size_t height, size_t depth, double tolerance)
+{
+    const Dims dims = Dims::Of(width, height, depth);
+    const size_t count = dims.Total();
+    const auto signal = MakeSignal(count);
+    std::vector<T> host(signal.begin(), signal.end());
+
+    T* memory = nullptr;
+    ASSERT_EQ(cudaMalloc(&memory, count * sizeof(T)), cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(memory, host.data(), count * sizeof(T), cudaMemcpyHostToDevice), cudaSuccess);
+    {
+        DeviceVolume<T> view = DeviceVolume<T>::Wrap(memory, count);
+        EXPECT_FALSE(view.OwnsMemory());
+        EXPECT_EQ(view.Size(), count);
+
+        HartleyTransform<T> transform(width, height, depth, Modes::GPUFactored);
+        transform.ForwardTransform(view);
+        std::vector<T> got(count);
+        view.Download(got.data()); // the view's own copy path
+        ExpectClose(std::vector<double>(got.begin(), got.end()), ReferenceDht(signal, dims), tolerance);
+
+        transform.InverseTransform(view);
+        // Moving a view moves the view, and the memory stays where it was.
+        DeviceVolume<T> moved = std::move(view);
+        moved.Download(got.data());
+        ExpectClose(std::vector<double>(got.begin(), got.end()), signal, tolerance);
+
+        const auto kernel = MakeConvolutionKernel(dims, false);
+        const std::vector<T> kernelT(kernel.begin(), kernel.end());
+        CircularConvolution<T> convolution(width, height, depth, Modes::GPUFactored);
+        convolution.SetKernel(kernelT.data());
+        convolution.Apply(moved);
+    }
+    // The views are gone; the memory is still the caller's, holding the result.
+    std::vector<T> after(count);
+    ASSERT_EQ(cudaMemcpy(after.data(), memory, count * sizeof(T), cudaMemcpyDeviceToHost), cudaSuccess);
+    ASSERT_EQ(cudaFree(memory), cudaSuccess);
+    ExpectClose(std::vector<double>(after.begin(), after.end()),
+        ReferenceCircularConvolution(signal, MakeConvolutionKernel(dims, false), dims), tolerance);
+}
+
+} // namespace
+
+TEST(Factored, WrappedDeviceMemoryTransformsAndConvolvesInPlace_GPU)
+{
+    SKIP_IF_NO_GPU();
+    ExpectWrappedMemoryWorksInPlace<double>(16, 8, 32, 1e-12);
+    ExpectWrappedMemoryWorksInPlace<float>(16, 8, 32, 2e-5);
+    ExpectWrappedMemoryWorksInPlace<float>(64, 32, 0, 2e-5);
+}
+
+TEST(Factored, WrapRejectsWhatIsNotAlignedDeviceMemory_GPU)
+{
+    SKIP_IF_NO_GPU();
+    constexpr size_t kCount = 16 * 8 * 4;
+    float* memory = nullptr;
+    ASSERT_EQ(cudaMalloc(&memory, kCount * sizeof(float)), cudaSuccess);
+    std::vector<float> host(kCount);
+
+    EXPECT_THROW(DeviceVolume<float>::Wrap(nullptr, kCount), std::invalid_argument);
+    EXPECT_THROW(DeviceVolume<float>::Wrap(memory, 0), std::invalid_argument);
+    EXPECT_THROW(DeviceVolume<float>::Wrap(memory + 1, kCount - 4), std::invalid_argument); // 4 bytes off
+    EXPECT_THROW(DeviceVolume<float>::Wrap(host.data(), kCount), std::invalid_argument);
+    EXPECT_NO_THROW(DeviceVolume<float>::Wrap(memory + 4, kCount - 4)); // 16 bytes off: fine
+
+    // A view of the wrong size is refused by the transform, as an owned volume is.
+    HartleyTransform<float> transform(16, 8, 4, Modes::GPUFactored);
+    DeviceVolume<float> view = DeviceVolume<float>::Wrap(memory, kCount / 2);
+    EXPECT_THROW(transform.ForwardTransform(view), std::invalid_argument);
+    EXPECT_EQ(cudaGetLastError(), cudaSuccess); // nothing left pending
+    EXPECT_EQ(cudaFree(memory), cudaSuccess);
 }
 #endif

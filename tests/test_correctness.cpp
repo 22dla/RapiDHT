@@ -575,6 +575,8 @@ TEST(Correctness, DeviceVolumeIsRejectedWithoutCuda)
         GTEST_SKIP() << "Built with CUDA, so DeviceVolume is available";
     }
     EXPECT_THROW(DeviceVolume<double>(64), std::runtime_error);
+    double memory[64] = {};
+    EXPECT_THROW(DeviceVolume<double>::Wrap(memory, 64), std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------

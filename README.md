@@ -234,16 +234,39 @@ question, answered by `RapiDHT::IsGpuAvailable()`.
 
 ### Python
 
-The library is also a Python package, CPU only for now, taking and returning
-numpy arrays: the transforms, the convolutions, the kernels in physical units,
-the Minkowski functionals and fields and the surface normal tensor. `pip`
-builds it through CMake (scikit-build-core and nanobind are fetched
-automatically):
+The library is also a Python package, taking and returning numpy arrays: the
+transforms, the convolutions, the kernels in physical units, the Minkowski
+functionals and fields and the surface normal tensor. `pip` builds it through
+CMake (scikit-build-core and nanobind are fetched automatically):
 
 ```bash
 pip install .            # or, inside a uv project: uv pip install /path/to/RapiDHT
+RAPIDHT_CUDA=1 pip install .            # with the GPU path (needs the CUDA toolkit)
 pip install ".[test]" && pytest
 ```
+
+Built with `RAPIDHT_CUDA=1`, the transforms and the circular convolution also
+take arrays on a CUDA device — PyTorch or CuPy tensors, through DLPack — and
+work on them where they are, on `Modes::GPUFactored`: nothing crosses the bus,
+and in place the transform needs no device memory beyond the data. Leading axes
+beyond the transform's shape are a batch:
+
+```python
+import numpy as np, torch, rapidht
+
+rapidht.cuda_available()                            # built with CUDA and a device present
+t = rapidht.HartleyTransform((64, 64, 64), dtype=np.float32)
+x = torch.randn(8, 4, 64, 64, 64, device="cuda")     # batch, channels, volume
+h = t.forward(x)                                     # a new tensor on cuda:0
+t.inverse(h, inplace=True)                           # h is x again, no copy
+conv = rapidht.CircularConvolution(kernel)           # kernel: numpy or a CUDA tensor
+y = conv(x)                                          # five passes per volume on the GPU
+```
+
+The device path has no autograd (the DHT is its own adjoint, so a
+`torch.autograd.Function` around it is a few lines). From C++ the same is
+`DeviceVolume<T>::Wrap(pointer, count)`: a view of device memory someone else
+owns.
 
 ```python
 import numpy as np, rapidht

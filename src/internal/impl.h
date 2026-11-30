@@ -81,7 +81,8 @@ private:
 template <typename T>
 struct DeviceVolume<T>::Impl {
 #ifdef RAPIDHT_WITH_CUDA
-    internal::DeviceArray<T> storage;
+    std::unique_ptr<internal::DeviceArray<T>> storage; ///< empty for a view (Wrap)
+    T* data = nullptr; ///< storage's allocation, or the caller's memory
     size_t count = 0;
 #endif
 };

@@ -33,6 +33,11 @@ class HartleyTransform;
  * for integer voxels (the integer overloads of HartleyTransform, which read
  * and write them without a floating-point copy).
  *
+ * A volume either owns its allocation (the constructor) or is a view of
+ * device memory that belongs to someone else (Wrap): a PyTorch or CuPy tensor,
+ * another library's buffer. Moving a view moves the view; the memory stays
+ * with its owner either way.
+ *
  * Constructing one in a build without CUDA throws std::runtime_error.
  */
 template <typename T>
@@ -43,6 +48,29 @@ public:
      * @param count Number of elements, which must match the transform's extent.
      */
     explicit DeviceVolume(size_t count);
+
+    /**
+     * @brief A view of `count` elements of device memory the caller owns
+     *        (B-601): transforms and convolutions work on it in place, with
+     *        nothing copied and nothing allocated for the data.
+     *
+     * The memory must stay allocated while the view, or anything it is handed
+     * to, uses it; the view never frees it. RapiDHT launches its kernels on
+     * the legacy default stream and waits for the device before each call
+     * returns. Memory written on another stream is safe too: Wrap waits for
+     * all work already queued on the device, so a tensor another library has
+     * just computed on its own stream is complete before the view exists.
+     * Writes queued on another stream after Wrap are the caller's to order.
+     *
+     * @param device Device (or managed) memory on the current device, 16-byte
+     *        aligned -- the kernels read four elements at a time -- as every
+     *        cudaMalloc, PyTorch or CuPy allocation is.
+     * @param count Number of elements, which must match the transform's extent.
+     * @throws std::invalid_argument If `device` is null, misaligned, host
+     *         memory or memory of another device, or if `count` is zero.
+     * @throws std::runtime_error In a build without CUDA.
+     */
+    static DeviceVolume Wrap(T* device, size_t count);
 
     ~DeviceVolume();
     DeviceVolume(const DeviceVolume&) = delete;
@@ -65,6 +93,9 @@ public:
     /// Number of elements the volume holds.
     size_t Size() const noexcept;
 
+    /// False for a view made by Wrap, whose memory belongs to someone else.
+    bool OwnsMemory() const noexcept;
+
 private:
     template <typename>
     friend class HartleyTransform;
@@ -74,6 +105,7 @@ private:
     void* DeviceData() const noexcept;
 
     struct Impl;
+    explicit DeviceVolume(std::unique_ptr<Impl> impl) noexcept;
     std::unique_ptr<Impl> _impl;
 };
 

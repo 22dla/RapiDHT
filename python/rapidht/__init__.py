@@ -1,6 +1,6 @@
-"""RapiDHT from Python (CPU): the multidimensional Hartley transform, convolutions through
-it, kernels in physical units, and Minkowski functionals, fields and the surface normal
-tensor of 3D binary volumes.
+"""RapiDHT from Python: the multidimensional Hartley transform, convolutions through it,
+kernels in physical units, and Minkowski functionals, fields and the surface normal tensor
+of 3D binary volumes.
 
     import numpy as np, rapidht
     x = np.random.rand(64, 32, 16).astype(np.float32)
@@ -17,6 +17,21 @@ Axes and spacings are in numpy order: shape (n0, n1, n2) is depth, height, width
 spacing is (s0, s1, s2) for those axes. Results are numpy arrays; torch.from_numpy (and
 np.asarray of a CPU tensor) share their memory, so nothing is copied on the way to or
 from PyTorch.
+
+On a GPU (a package built with CUDA, see README): HartleyTransform, dht, idht,
+separable_dht and CircularConvolution also take arrays on a CUDA device -- PyTorch or CuPy,
+through DLPack -- and return one of the same kind on the same device; nothing crosses the
+bus. In place (inplace=True) the transform needs no device memory beyond the data. Leading
+axes beyond the transform's shape are a batch:
+
+    t = rapidht.HartleyTransform((64, 64, 64), dtype=np.float32)
+    x = torch.randn(8, 4, 64, 64, 64, device="cuda")   # batch, channels, volume
+    h = t.forward(x)                                   # 32 transforms, torch on cuda:0
+    t.inverse(h, inplace=True)                         # h is x again
+
+The device path is torch-agnostic and has no autograd: wrap it in a torch.autograd.Function
+for training (the DHT is its own adjoint: the gradient of forward is forward).
+cuda_available() tells whether it can run here.
 
 Conventions (see include/rapidht/minkowski.h for the derivations):
 
@@ -54,6 +69,7 @@ __all__ = [
     "ball_kernel",
     "butterworth_kernel",
     "configuration_weights",
+    "cuda_available",
     "dht",
     "gaussian_kernel",
     "idht",
@@ -232,16 +248,101 @@ def _spacing(spacing, ndim: int) -> tuple[float, float, float]:
     return sp[0], sp[1], sp[2]
 
 
+def cuda_available() -> bool:
+    """True when this package was built with CUDA and a usable device is present."""
+    return _rapidht.gpu_available()
+
+
+_DLPACK_CUDA = (2, 13)  # kDLCUDA, kDLCUDAManaged
+
+
+def _on_device(a) -> bool:
+    """Whether `a` is an array on a CUDA device (a PyTorch or CuPy tensor, via DLPack)."""
+    device = getattr(a, "__dlpack_device__", None)
+    if device is None or isinstance(a, np.ndarray):
+        return False
+    try:
+        return int(device()[0]) in _DLPACK_CUDA
+    except Exception:  # noqa: BLE001 -- anything that cannot say where it lives is not ours
+        return False
+
+
+def _is_torch(a) -> bool:
+    return type(a).__module__.split(".")[0] == "torch"
+
+
+def _device_dtype(a) -> np.dtype:
+    """The numpy dtype of a device array: torch.float32 and cupy's float32 alike."""
+    name = str(a.dtype).rsplit(".", 1)[-1]
+    try:
+        return np.dtype(name)
+    except TypeError:
+        raise ValueError(f"dtype must be float32 or float64, got {a.dtype}") from None
+
+
+def _device_copy(a, dtype: np.dtype):
+    """A C-contiguous copy of a device array in dtype, on its device, of its own kind."""
+    if _is_torch(a):
+        import torch
+
+        return a.detach().to(dtype=getattr(torch, dtype.name), memory_format=torch.contiguous_format, copy=True)
+    if hasattr(a, "astype"):  # CuPy and its likes
+        return a.astype(dtype, order="C", copy=True)
+    raise TypeError(f"cannot copy a device array of type {type(a).__name__}; pass inplace=True")
+
+
+def _is_c_contiguous(a) -> bool:
+    if _is_torch(a):
+        return a.is_contiguous()
+    flags = getattr(a, "flags", None)
+    return bool(flags is not None and flags.c_contiguous)
+
+
+def _to_host(a) -> np.ndarray:
+    """A device array copied to a numpy array; anything else through np.asarray."""
+    if _on_device(a):
+        if _is_torch(a):
+            return a.detach().cpu().numpy()
+        if hasattr(a, "get"):  # CuPy
+            return a.get()
+        raise TypeError(f"cannot copy a device array of type {type(a).__name__} to the host")
+    return np.asarray(a)
+
+
 def _float_dtype(a, dtype):
     if dtype is not None:
         return np.dtype(dtype)
-    a = np.asarray(a)
-    return a.dtype if a.dtype in _TYPED else np.dtype(np.float64)
+    d = _device_dtype(a) if _on_device(a) else np.asarray(a).dtype
+    return d if d in _TYPED else np.dtype(np.float64)
 
 
 def _working_copy(a, dtype) -> np.ndarray:
     """A C-contiguous copy of a in dtype: the transforms work in place."""
     return np.array(a, dtype=dtype, order="C", copy=True)
+
+
+def _check_batch_shape(shape, expected: tuple[int, ...], what: str) -> None:
+    shape = tuple(int(n) for n in shape)
+    if len(shape) < len(expected) or shape[len(shape) - len(expected) :] != expected:
+        raise ValueError(
+            f"array shape {shape} does not end with {expected}, the shape {what} (leading axes are a batch)"
+        )
+
+
+def _operand(a, dtype: np.dtype, inplace: bool, shape: tuple[int, ...], what: str):
+    """The array the C++ call works on in place: `a` itself (inplace) or a fresh copy."""
+    _check_batch_shape(np.shape(a) if not _on_device(a) else a.shape, shape, what)
+    if not inplace:
+        return _device_copy(a, dtype) if _on_device(a) else _working_copy(a, dtype)
+    if _on_device(a):
+        if _device_dtype(a) != dtype or not _is_c_contiguous(a):
+            raise ValueError(f"inplace needs a C-contiguous {dtype.name} array, got {a.dtype}")
+        return a
+    if not (
+        isinstance(a, np.ndarray) and a.dtype == dtype and a.flags.c_contiguous and a.flags.writeable
+    ):
+        raise ValueError(f"inplace needs a writeable C-contiguous numpy array of {dtype.name}")
+    return a
 
 
 class HartleyTransform:
@@ -250,7 +351,13 @@ class HartleyTransform:
     H(k) = sum_x a(x) cas(2 pi k.x / n), cas = cos + sin; unnormalised, the inverse applies
     1/N. `separable` is the 1D transform along every axis in turn, without the Bracewell
     pass: a different function in 2D and 3D, the one even-kernel convolution needs. Set up
-    once per shape and reuse, like an FFT plan. Each call returns a new array.
+    once per shape and reuse, like an FFT plan.
+
+    Takes numpy arrays (CPU) and CUDA arrays -- PyTorch, CuPy -- (the GPU; float32 there,
+    float64 is ~64 times slower on GeForce cards, axes up to 2048). Leading axes beyond
+    `shape` are a batch. Each call returns a new array of the input's kind, or with
+    inplace=True transforms `a` itself (which must then be C-contiguous and of `dtype`)
+    and returns it.
     """
 
     def __init__(self, shape: Sequence[int], dtype=np.float64):
@@ -258,39 +365,37 @@ class HartleyTransform:
         self.dtype = np.dtype(dtype)
         self._impl = getattr(_rapidht, "_Transform_" + _suffix(self.dtype))(*_extent(self.shape))
 
-    def _run(self, a, method: str) -> np.ndarray:
-        if np.shape(a) != self.shape:
-            raise ValueError(f"array shape {np.shape(a)} differs from {self.shape} given at construction")
-        out = _working_copy(a, self.dtype)
+    def _run(self, a, method: str, inplace: bool):
+        out = _operand(a, self.dtype, inplace, self.shape, "given at construction")
         getattr(self._impl, method)(out)
         return out
 
-    def forward(self, a) -> np.ndarray:
-        return self._run(a, "forward")
+    def forward(self, a, inplace: bool = False):
+        return self._run(a, "forward", inplace)
 
-    def inverse(self, a) -> np.ndarray:
-        return self._run(a, "inverse")
+    def inverse(self, a, inplace: bool = False):
+        return self._run(a, "inverse", inplace)
 
-    def separable(self, a) -> np.ndarray:
-        return self._run(a, "separable")
+    def separable(self, a, inplace: bool = False):
+        return self._run(a, "separable", inplace)
 
     def __repr__(self) -> str:
         return f"HartleyTransform(shape={self.shape}, dtype={self.dtype.name})"
 
 
-def dht(a, dtype=None) -> np.ndarray:
+def dht(a, dtype=None):
     """The true multidimensional DHT of a (1D, 2D or 3D, powers of two), unnormalised."""
-    return HartleyTransform(np.shape(a), _float_dtype(a, dtype)).forward(a)
+    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).forward(a)
 
 
-def idht(a, dtype=None) -> np.ndarray:
+def idht(a, dtype=None):
     """The inverse DHT: dht(a) / N."""
-    return HartleyTransform(np.shape(a), _float_dtype(a, dtype)).inverse(a)
+    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).inverse(a)
 
 
-def separable_dht(a, dtype=None) -> np.ndarray:
+def separable_dht(a, dtype=None):
     """The 1D DHT along every axis, no Bracewell pass; its own inverse up to N."""
-    return HartleyTransform(np.shape(a), _float_dtype(a, dtype)).separable(a)
+    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).separable(a)
 
 
 class CircularConvolution:
@@ -300,12 +405,16 @@ class CircularConvolution:
     wrap_kernel). A kernel even along every axis takes the separable transform and a plain
     product (`separable` is then True), any other the true transform and the pair product.
     out(x) = sum_y a(y) kernel(x - y), indices modulo the shape.
+
+    Like HartleyTransform, takes numpy and CUDA arrays (on the GPU: five passes over the
+    volume, the kernel's spectrum kept on the device), leading axes as a batch, and
+    inplace=True.
     """
 
     def __init__(self, kernel, dtype=None):
-        k = np.asarray(kernel)
+        self.dtype = _float_dtype(kernel, dtype)
+        k = _to_host(kernel)
         self.shape = k.shape
-        self.dtype = _float_dtype(k, dtype)
         cls = getattr(_rapidht, "_Circular_" + _suffix(self.dtype))
         self._impl = cls(*_extent(self.shape), np.ascontiguousarray(k, dtype=self.dtype))
 
@@ -313,10 +422,8 @@ class CircularConvolution:
     def separable(self) -> bool:
         return self._impl.separable
 
-    def __call__(self, a) -> np.ndarray:
-        if np.shape(a) != self.shape:
-            raise ValueError(f"array shape {np.shape(a)} differs from the kernel's {self.shape}")
-        out = _working_copy(a, self.dtype)
+    def __call__(self, a, inplace: bool = False):
+        out = _operand(a, self.dtype, inplace, self.shape, "of the kernel")
         self._impl.apply(out)
         return out
 

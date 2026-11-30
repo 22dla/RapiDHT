@@ -175,3 +175,21 @@ def test_torch_tensors_go_in_and_out_without_copies():
     assert np.allclose(h, numpy_dht(x.numpy()), atol=1e-12)
     back = torch.from_numpy(h)
     assert back.data_ptr() == h.ctypes.data
+
+
+def test_leading_axes_are_a_batch_and_inplace_works_on_numpy():
+    t = rapidht.HartleyTransform((8, 4), dtype=np.float64)
+    x = signal((3, 8, 4))
+    assert np.allclose(t.forward(x), numpy_dht(x, axes=(1, 2)), atol=1e-12)
+    conv = rapidht.CircularConvolution(signal((8, 4), 5))
+    expected = np.stack([circular_convolve(v, signal((8, 4), 5)) for v in x])
+    assert np.allclose(conv(x), expected, atol=1e-12)
+
+    y = x.copy()
+    assert t.forward(y, inplace=True) is y
+    assert np.allclose(y, numpy_dht(x, axes=(1, 2)), atol=1e-12)
+    for bad in (x.astype(np.float32), np.asfortranarray(x), x[:, ::2]):
+        with pytest.raises(ValueError):
+            t.forward(bad, inplace=True)
+    with pytest.raises(ValueError):
+        t.forward(signal((8, 8)))  # the trailing axes must be the transform's

@@ -4,7 +4,7 @@
 Приоритет: **P0** — блокирует остальное, **P1** — основное, **P2** — желательно, **R** — исследовательский спайк.
 Машина: 💻 ноутбук (только CPU), 🖥 десктоп (CUDA), ⚙ любая.
 
-Обновлено: 2026-11-28.
+Обновлено: 2026-11-30.
 
 ---
 
@@ -124,10 +124,10 @@
 
 ## E6. Воспроизводимость (P1, параллельно)
 
-- [~] **B-601** ⚙ Python-биндинги (nanobind/pybind11), `pip install -e .`; обмен с PyTorch через DLPack без копирования.
+- [x] **B-601** ⚙ Python-биндинги (nanobind/pybind11), `pip install -e .`; обмен с PyTorch через DLPack без копирования.
   - [x] Часть 1 (2026-10-15): `pyproject.toml` (scikit-build-core + nanobind, сборка в `build-python/`, в колесо идёт только модуль — компонент `python`), `python/rapidht_ext.cpp`, пакет `python/rapidht` — `minkowski_functionals`, `minkowski_densities`, `make_window`, `MinkowskiFields`, `configuration_weights`; numpy, CPU, GIL отпускается на время расчёта. Ошибки C++ → `ValueError`. 23 теста pytest против оракулов на numpy (подсчёт клеток через `np.roll`, свёртка через `np.fft`). Сборка через pip не перенаправляет `compile_commands.json` в корне. Задание CI `Python`.
   - [x] Часть 2 (2026-11-28): преобразование и свёртки в Python, CPU — `HartleyTransform`, `dht`, `idht`, `separable_dht`; `CircularConvolution` (обёрнутое ядро формы массива; чётное по каждой оси — сепарабельный путь, иначе истинный), `LinearConvolution` (компактное ядро, края `zero`/`normalized`, `certainty=`); ядра B-104 `gaussian_kernel`, `ball_kernel`, `butterworth_kernel`, `wrap_kernel`; тензор B-205 `SurfaceNormalTensor` / `surface_normal_tensor` (3 × 3 и плотности (3, 3, *shape)). Оси и шаги — в порядке numpy. С PyTorch — без копий через numpy: на вход принимается CPU-тензор (`np.asarray`), выход — numpy, `torch.from_numpy` делит память (тест). 30 новых тестов pytest против оракулов на numpy (`fftn` → Re − Im, свёртки через спектры и паддинг, `fftfreq` для Баттерворта), всего 54; в окружении hno-porous все проходят, его 143 теста — тоже. Исключения в `__init__` привязок — до placement new.
-  - [ ] Часть 3: GPU из Python — колесо с `RAPIDHT_WITH_CUDA=ON`, `Modes::GPUFactored`, torch-тензоры на устройстве через DLPack (`DeviceVolume` над чужим указателем).
+  - [x] Часть 3 (2026-11-30): GPU из Python. C++: `DeviceVolume<T>::Wrap(T*, count)` — вид чужой памяти устройства (не освобождает её; проверяет выравнивание 16 байт — ядра читают по четыре элемента, — что память на текущем устройстве, и ждёт устройство, чтобы работа другой библиотеки на её потоке закончилась), `OwnsMemory()`. Python: `RAPIDHT_CUDA=1 pip install .` (переопределение в `pyproject.toml`, своя папка `build-python/cuda-*`, `native`); `HartleyTransform`, `dht`/`idht`/`separable_dht`, `CircularConvolution` принимают CUDA-массивы (torch, CuPy — через DLPack) и возвращают массив того же рода на том же устройстве, `inplace=True` — без копии; ведущие оси сверх формы преобразования — пачка (и на CPU); `cuda_available()`. Автоградиента нет. Тесты: 2 C++ (`Factored.WrappedDeviceMemory…_GPU` против определений, `WrapRejects…_GPU`), 24 pytest в `test_cuda.py` (против `np.fft`, float/double, неквадратные формы, пачки, на месте, выравнивание; в пакете без CUDA — отказ) и 1 на пачки на CPU. 163 теста C++, 82 pytest; тесты hno-porous (145) проходят с CUDA-пакетом. На глаз (не замер по протоколу): 256³ f32 на месте из torch — 1,19 мс, `torch.fft.rfftn` — 2,26.
 - [x] **B-602** ⚙ CI: Windows (MSVC) + Ubuntu CPU; CUDA — сборка без запуска тестов.
   Сделано (отмечено 2026-11-28): `.github/workflows/ci.yml` — форматирование (clang-format 21.1.8), Linux / GCC (`-Werror`) и Windows / MSVC со сборкой и тестами, Python-пакет с pytest, Linux / CUDA 12.6 — только компиляция (`-Werror`). Открыто: на MSVC предупреждения пока не ошибки — их список не разобран.
 - [ ] **B-603** ⚙ Конфиги экспериментов + сиды + скрипт загрузки открытых данных.
@@ -301,3 +301,4 @@
 - 2026-11-28 — B-601, часть 2: Python — преобразования, свёртки (циклическая, линейная), ядра B-104, тензор B-205; 54 теста pytest. Пакет обновлён в окружении hno-porous (143 его теста проходят).
 - 2026-11-28 — B-206: `EulerAdjacency::Kuhn14` (χ с 14-смежностью, триангуляция Фройденталя) — сделано, но смещение χ булевых моделей не уменьшает (−0,25…−0,46 на шар против точного χ через нерв). Точный χ через нерв добавлен в `tools/b204_miles.py`; в B-204 причина смещения установлена — ложные туннели почти касающихся шаров. 161 тест C++, 57 pytest.
 - 2026-11-28 — B-107 (спайк): смещение границ и наведённая анизотропия от фильтрации на булевой модели (`tools/b107_boundary_shift.py`). Все фильтры с порогом наращивают твёрдое (+1…+8 %); послойные добавляют поверхность к z (+6…+22 %); 3D гаусс в вокселях на срезах dz = 2,7 — −35 % (структуры вдоль z, кандидат для B-401); фильтры в физических единицах анизотропию не наводят.
+- 2026-11-30 — B-601, часть 3 (B-601 закрыт): GPU из Python — `DeviceVolume::Wrap` (вид чужой памяти устройства), torch/CuPy-тензоры на устройстве в `HartleyTransform`, `dht`, `CircularConvolution` через DLPack, пачки по ведущим осям, `inplace`; сборка `RAPIDHT_CUDA=1 pip install .`. 163 теста C++, 82 pytest. В окружении hno-porous стоит CUDA-сборка.
