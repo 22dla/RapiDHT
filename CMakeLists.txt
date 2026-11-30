@@ -261,10 +261,14 @@ endif()
 # when RapiDHT is a subproject of someone else's build.
 #
 # Not for a pip build either: its build directory is scikit-build-core's, and
-# relinking would point the editor at it.
+# relinking would point the editor at it. Nor for a build directory outside the
+# source tree -- a throwaway check, which should leave the editor on the preset
+# build it was using.
+string(FIND "${CMAKE_BINARY_DIR}/" "${CMAKE_SOURCE_DIR}/" rapidht_binary_in_source)
 if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT WIN32 AND NOT SKBUILD
    AND CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR
-   AND NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+   AND NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR
+   AND rapidht_binary_in_source EQUAL 0)
     file(CREATE_LINK "${CMAKE_BINARY_DIR}/compile_commands.json"
         "${CMAKE_SOURCE_DIR}/compile_commands.json"
         RESULT rapidht_link_result SYMBOLIC)

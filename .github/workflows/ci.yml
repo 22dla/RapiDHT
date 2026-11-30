@@ -126,7 +126,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cuda-nvcc-${CUDA_PKG_VERSION} \
             cuda-cudart-dev-${CUDA_PKG_VERSION} \
-            libcublas-dev-${CUDA_PKG_VERSION}
+            libcublas-dev-${CUDA_PKG_VERSION} \
+            libcufft-dev-${CUDA_PKG_VERSION}
           echo "/usr/local/cuda-${CUDA_PKG_VERSION/-/.}/bin" >> "$GITHUB_PATH"
 
       - name: Report the toolkit version

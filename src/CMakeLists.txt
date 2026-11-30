@@ -37,6 +37,16 @@ target_link_libraries(coreht PRIVATE rapidht_warnings)
 if(RAPIDHT_WITH_CUDA)
     # PRIVATE: the device state hides behind HartleyTransform::Impl, so no
     # installed header names a CUDA type and consumers need no toolkit.
+    # cuFFT carries Modes::GPUFFT (B-105). A minimal toolkit install (nvcc,
+    # cudart and cuBLAS only, as CI once had) lacks it; say so here rather than
+    # as an unknown target at generate time.
+    foreach(_rapidht_cuda_lib IN ITEMS cudart cublas cufft)
+        if(NOT TARGET CUDA::${_rapidht_cuda_lib})
+            message(FATAL_ERROR "RAPIDHT_WITH_CUDA=ON needs ${_rapidht_cuda_lib} from the CUDA toolkit, "
+                                "which was not found (on Ubuntu with NVIDIA's repository: "
+                                "apt install lib${_rapidht_cuda_lib}-dev-<version>, or cuda-cudart-dev-<version>).")
+        endif()
+    endforeach()
     target_link_libraries(coreht PRIVATE CUDA::cudart CUDA::cublas CUDA::cufft)
 
     # Separable compilation used to be on. It is only needed when device code
