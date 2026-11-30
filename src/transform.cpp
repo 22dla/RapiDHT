@@ -26,8 +26,6 @@
 
 namespace RapiDHT {
 
-using internal::MpiContext;
-using internal::QueryMpi;
 using internal::ThrowGpuUnavailable;
 
 /* ---------------------------- HartleyTransform ---------------------------- */
@@ -132,35 +130,10 @@ HartleyTransform<T>::HartleyTransform(size_t width, size_t height, size_t depth,
     }
 }
 
-namespace {
-
-/*
- * The 3D path used to split the volume along Z and run FDHT3D/DHT3DCuda on
- * each rank's slab, then Allgatherv the slabs. That cannot work: a 3D
- * transform couples every Z-plane to every other, so it needs a global
- * transpose (all-to-all) between the per-axis passes, and the per-rank call
- * still used the full extents, reading past the end of the slab on every rank
- * but the last. Until a real distributed transform exists, refuse to run under
- * more than one process rather than return a wrong answer.
- */
-void RejectMultiProcess(const MpiContext& mpi)
-{
-    if (mpi.size > 1) {
-        throw std::runtime_error(
-            "RapiDHT: running under " + std::to_string(mpi.size)
-            + " MPI processes is not supported yet; the distributed 3D transform "
-              "is not implemented. Run with a single process.");
-    }
-}
-
-} // namespace
-
 template <typename T>
 void HartleyTransform<T>::ForwardTransform(T* data)
 {
     PROFILE_FUNCTION();
-
-    RejectMultiProcess(QueryMpi());
 
     const bool is1D = (Height() == 0 && Depth() == 0);
     const bool is2D = (Height() > 0 && Depth() == 0);

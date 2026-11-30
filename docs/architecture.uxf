@@ -762,4 +762,46 @@ bg=#FFFFFF</panel_attributes>
 bg=#FFFFFF</panel_attributes>
     <additional_attributes/>
   </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates>
+      <x>1400</x>
+      <y>800</y>
+      <w>400</w>
+      <h>190</h>
+    </coordinates>
+    <panel_attributes>*DistributedHartleyTransform&lt;T&gt;*
+«distributed.h — needs RAPIDHT_WITH_MPI; B-002»
+--
+-impl: unique_ptr&lt;Impl&gt;  — MPI_Comm (dup), SlabTransform
+--
++DistributedHartleyTransform(w, h, d, comm = MPI_COMM_WORLD)
++ForwardTransform / InverseTransform / ForwardSeparable(slab: T*)
++LocalDepth(), LocalDepthStart(), LocalSize()
++Rank(), Size()
+exchange = MPI_Alltoallv (src/distributed.cpp)
+bg=#FFFFFF</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates>
+      <x>1400</x>
+      <y>1010</y>
+      <w>400</w>
+      <h>200</h>
+    </coordinates>
+    <panel_attributes>*internal::SlabTransform&lt;T&gt;*
+«slab_transform.h; no MPI — tested with threads»
+--
+SlabLayout: z slabs ZStart/ZCount(r); Rows(r) — mirror pairs {y, H−y}
+--
++Run(slab, separable, scale, exchange)
+  1. x, y per plane  2. Alltoallv → pencils [y][z][x]
+  3. z (Series1D, friend of HartleyTransform)
+  4. Bracewell on local orbits  5. Alltoallv → slabs
+  one rank: plain HartleyTransform, no copies
+bg=#FFFFFF</panel_attributes>
+    <additional_attributes/>
+  </element>
 </diagram>

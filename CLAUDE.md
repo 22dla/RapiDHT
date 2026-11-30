@@ -17,9 +17,9 @@
 |---|---|---|
 | Железо | i7-1360P, 16 ГБ, без дискретной GPU | i5-12400, 32 ГБ, RTX 3060 Ti 8 ГБ (sm_86) |
 | ОС | Windows 11, Visual Studio 2022 | Ubuntu; CUDA 13.2 (`/usr/local/cuda-13.2`, драйвер 595.99 — новее 13.2 не ставить), системный GCC 15 |
-| Пресет | `windows-cpu` | `cuda`, `bench`, `dev` |
+| Пресет | `windows-cpu` | `cuda`, `bench`, `dev`, `mpi` |
 
-Пресеты в `CMakePresets.json` разделены условием по ОС: `windows-cpu` виден только на Windows, `cpu`/`cuda`/`bench`/`dev` — только на Linux.
+Пресеты в `CMakePresets.json` разделены условием по ОС: `windows-cpu` виден только на Windows, `cpu`/`cuda`/`bench`/`dev`/`mpi` — только на Linux. `mpi` — CPU + MPI с `-Werror` (`DistributedHartleyTransform`, тесты под `mpiexec` на 1–4 процессах); на десктопе нужен `libopenmpi-dev` (поставлен).
 - `windows-cpu` — MSVC через Ninja: генератор Visual Studio не пишет `compile_commands.json`, без которого clangd не видит include-пути. Нужен `ninja` в PATH (`winget install Ninja-build.Ninja`); из терминала — только Developer PowerShell for VS 2022, VS Code поднимает окружение сам. VS Code копирует базу в корень (`"cmake.copyCompileCommands"` в `.vscode/settings.json`).
 - На Linux конфигурация сама кладёт в корень симлинк на `compile_commands.json` активной сборки — только для папки сборки внутри репозитория (пресеты `build-*`); проверочная сборка во внешней папке его не трогает.
 - Пресеты `cuda`, `bench`, `dev` собирают код устройства под установленную карту (`CMAKE_CUDA_ARCHITECTURES=native`, на десктопе — sm_86); без пресета по умолчанию `all-major`, в нём нет sm_86, и RTX 3060 Ti исполняет код sm_80 — на 128³ это на 19 % медленнее (R-4, шаг 2.0а). Цифры для сравнения снимаются только сборкой под `native`.
@@ -36,7 +36,7 @@ cmake --preset cpu && cmake --build --preset cpu -j && ctest --preset cpu
 # ноутбук (Windows)
 cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset windows-cpu
 ```
-Ожидается 166 тестов; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 158), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
+Ожидается 171 тест; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 163; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 167), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash

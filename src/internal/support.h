@@ -35,46 +35,11 @@ constexpr bool IsPowerOfTwo(size_t n) noexcept
         "Modes::GPU is unavailable. Reconfigure with -DRAPIDHT_WITH_CUDA=ON.");
 }
 
-/// Rank and size of MPI_COMM_WORLD, or the trivial single-process values when
-/// MPI is either disabled at build time or not initialised by the host program.
-struct MpiContext {
-    int rank = 0;
-    int size = 1;
-    bool active = false;
-};
-
-inline MpiContext QueryMpi()
-{
-    MpiContext ctx;
-#ifdef RAPIDHT_WITH_MPI
-    int initialized = 0;
-    MPI_Initialized(&initialized);
-    if (initialized) {
-        ctx.active = true;
-        MPI_Comm_rank(MPI_COMM_WORLD, &ctx.rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &ctx.size);
-    }
-#endif
-    return ctx;
-}
-
-inline void MpiBarrier(const MpiContext& ctx)
-{
-#ifdef RAPIDHT_WITH_MPI
-    if (ctx.active) {
-        MPI_Barrier(MPI_COMM_WORLD);
-    }
-#else
-    (void)ctx;
-#endif
-}
-
 #ifdef RAPIDHT_WITH_MPI
 /*
- * Maps the element type onto its MPI datatype. MPI_DOUBLE used to be hardcoded
- * inside the class template, so HartleyTransform<float> told MPI that each
- * element was eight bytes wide: the gather read past the end of the send buffer
- * and scattered the result over twice the intended receive area.
+ * Maps the element type onto its MPI datatype, for the exchanges of
+ * DistributedHartleyTransform (B-002). A hardcoded MPI_DOUBLE once told MPI
+ * that each float was eight bytes wide.
  */
 template <typename T>
 struct MpiDatatype;

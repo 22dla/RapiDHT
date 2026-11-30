@@ -71,6 +71,8 @@ enum class Modes { CPU, ///< OpenMP, fast Hartley transform.
  */
 namespace internal {
 struct DeviceAccess; // R-5: the internal entry points benchmarks and tests reach (src/internal)
+template <typename>
+class SlabTransform; // B-002: the distributed transform's passes along one axis
 } // namespace internal
 
 template <typename T>
@@ -475,6 +477,8 @@ private:
     void FactoredConvolvePasses(T* data, const T* spectrum, bool pair, const T* prepared, bool prepareOnly);
 
     friend struct internal::DeviceAccess;
+    template <typename>
+    friend class internal::SlabTransform;
 
     /**
      * @brief Performs a 1D Real Fourier Transform along the specified direction.

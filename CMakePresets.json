@@ -37,6 +37,13 @@
       "cacheVariables": { "RAPIDHT_WITH_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
     },
     {
+      "name": "mpi",
+      "inherits": "base",
+      "displayName": "CPU + MPI",
+      "description": "Adds DistributedHartleyTransform and its tests under mpiexec at 1-4 processes. Needs an MPI implementation with headers (Ubuntu: libopenmpi-dev).",
+      "cacheVariables": { "RAPIDHT_WITH_MPI": "ON", "RAPIDHT_WARNINGS_AS_ERRORS": "ON" }
+    },
+    {
       "name": "bench",
       "inherits": "cuda",
       "displayName": "Benchmarks",
@@ -59,6 +66,7 @@
     { "name": "cpu", "inherits": "linux-only", "configurePreset": "cpu" },
     { "name": "windows-cpu", "configurePreset": "windows-cpu", "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" } },
     { "name": "cuda", "inherits": "linux-only", "configurePreset": "cuda" },
+    { "name": "mpi", "inherits": "linux-only", "configurePreset": "mpi" },
     { "name": "bench", "inherits": "linux-only", "configurePreset": "bench" },
     { "name": "dev", "inherits": "linux-only", "configurePreset": "dev" }
   ],
@@ -77,6 +85,7 @@
       "output": { "outputOnFailure": true }
     },
     { "name": "cuda", "inherits": "linux-only", "configurePreset": "cuda" },
+    { "name": "mpi", "inherits": "linux-only", "configurePreset": "mpi" },
     { "name": "dev", "inherits": "linux-only", "configurePreset": "dev" }
   ]
 }

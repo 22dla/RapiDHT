@@ -12,6 +12,7 @@ set(RAPIDHT_SOURCES
     device_volume.cpp
     utilities.cpp
     factored.cpp
+    slab_transform.cpp
 )
 
 if(RAPIDHT_WITH_CUDA)
@@ -59,6 +60,9 @@ if(RAPIDHT_WITH_CUDA)
 endif()
 
 if(RAPIDHT_WITH_MPI)
+    # B-002: DistributedHartleyTransform. PUBLIC, since <rapidht/distributed.h>
+    # takes an MPI_Comm.
+    target_sources(coreht PRIVATE distributed.cpp)
     target_link_libraries(coreht PUBLIC MPI::MPI_CXX)
 endif()
 

@@ -67,6 +67,7 @@ transform, so this is not a micro-optimisation.
 | 📌 **Device-resident data** | `DeviceVolume` keeps a volume on the card so a pipeline pays for the transfer once |
 | 🩻 **Integer tomograms** | `uint8` and `uint16` voxels in and out, read and written by the transform's own passes — no float copy of the input, two bytes a voxel across the bus |
 | 🧩 **Optional everything** | CUDA and MPI are off by default; the public headers name no CUDA type, so consuming the library needs no toolkit |
+| 🌐 **Distributed 3D** | `DistributedHartleyTransform` splits the volume into z slabs over MPI processes: two all-to-all exchanges, the Bracewell step without communication |
 | 🌀 **Convolution** | Circular, through the Hartley convolution theorem, for any kernel or (cheaper) one even along every axis, on the CPU and on the device; linear, for a volume of any size, by zero padding — with zero edges or normalised convolution, optionally weighted by a certainty mask (`<rapidht/convolution.h>`); Gaussian, ball and Butterworth kernels in physical units on anisotropic voxels (`<rapidht/filters.h>`) |
 | 🔷 **Minkowski functionals** | Volume, surface, mean curvature and Euler characteristic of binary volumes, their local densities, and their fields over a bank of ball or Gaussian windows (`<rapidht/minkowski.h>`), every scale for one forward transform per density; the surface normal tensor ∫ n⊗n dS of anisotropy, from the gradient of the smoothed body, globally and as density fields |
 | 🎯 **Both precisions** | `float` and `double`; on consumer GPUs `float` is 26–38× faster |
@@ -176,7 +177,7 @@ NVIDIA driver, or an MPI implementation.
 | Option | Default | What it does |
 | --- | --- | --- |
 | `RAPIDHT_WITH_CUDA` | `OFF` | Builds the GPU backend. With it off, `Modes::GPU` throws |
-| `RAPIDHT_WITH_MPI` | `OFF` | Experimental. Links MPI, but the distributed 3D transform is not implemented yet: running under more than one process throws |
+| `RAPIDHT_WITH_MPI` | `OFF` | Builds `DistributedHartleyTransform` (`<rapidht/distributed.h>`): the 3D transform of a volume split into z slabs across MPI processes; its tests run under `mpiexec` at 1–4 processes (preset `mpi`) |
 | `RAPIDHT_BUILD_TESTS` | `ON` | Builds the test executables |
 | `RAPIDHT_BUILD_BENCHMARKS` | `OFF` | Fetches Google Benchmark and builds the harness |
 | `ENABLE_PROFILING` | `OFF` | Enables the `PROFILE_FUNCTION()` timer |
@@ -232,6 +233,34 @@ Which backends were compiled in is recorded in the generated
 `rapidht_config.h` and exposed as `RapiDHT::kCudaEnabled` and
 `RapiDHT::kMpiEnabled`. Whether a device is actually *present* is a separate
 question, answered by `RapiDHT::IsGpuAvailable()`.
+
+### Distributed over MPI
+
+Built with `-DRAPIDHT_WITH_MPI=ON` (preset `mpi`), the library also transforms
+a 3D volume that no single process holds. Each process keeps whole xy planes
+(a z slab); the transform runs x and y on them, exchanges the volume once so
+that every process holds whole lines along z for some rows (rows paired with
+their mirrors, so the Bracewell correction stays local), runs z and the
+correction, and exchanges back. The spectrum ends up in the same slabs.
+
+```cpp
+#include <rapidht/distributed.h>
+
+MPI_Init(&argc, &argv);
+{
+    RapiDHT::DistributedHartleyTransform<float> ht(512, 512, 512);   // MPI_COMM_WORLD
+    std::vector<float> slab(ht.LocalSize());   // planes LocalDepthStart() .. + LocalDepth()
+    // ... fill the slab ...
+    ht.ForwardTransform(slab.data());          // collective, in place
+}
+MPI_Finalize();
+```
+
+Any number of processes works, with an uneven split and more processes than
+planes. On one desktop (6 cores, 256³ float) six processes of one thread take
+39 ms against 70 ms for `HartleyTransform` on six threads; the point, though,
+is volumes larger than one machine's memory. `HartleyTransform` itself is
+always local to its process.
 
 ### Python
 

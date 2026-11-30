@@ -19,7 +19,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Options
 # ---------------------------------------------------------------------------
 option(RAPIDHT_WITH_CUDA "Build the CUDA/cuBLAS GPU backend (Modes::GPU)" OFF)
-option(RAPIDHT_WITH_MPI  "Link MPI (experimental: the distributed 3D transform is not implemented; >1 process throws)" OFF)
+option(RAPIDHT_WITH_MPI  "Build the MPI-distributed 3D transform (DistributedHartleyTransform, <rapidht/distributed.h>)" OFF)
 option(RAPIDHT_BUILD_TESTS "Build the test executables" ON)
 # Off by default: enabling it makes the configure step fetch Google Benchmark,
 # so the default build stays buildable without network access.
@@ -200,7 +200,7 @@ if(RAPIDHT_WITH_MPI)
     find_package(MPI REQUIRED COMPONENTS CXX)
     message(STATUS "RapiDHT: MPI backend ON (${MPI_CXX_VERSION})")
 else()
-    message(STATUS "RapiDHT: MPI backend OFF (3D runs single-process)")
+    message(STATUS "RapiDHT: MPI backend OFF (no DistributedHartleyTransform)")
 endif()
 
 # ---------------------------------------------------------------------------
