@@ -1,0 +1,40 @@
+{
+  "config": "experiments/b204_miles.toml",
+  "experiment": {
+    "script": "tools/b204_miles.py",
+    "backlog": [
+      "B-204",
+      "B-206"
+    ],
+    "needs": [
+      "rapidht"
+    ]
+  },
+  "args": {
+    "reps": 8,
+    "seed": 1
+  },
+  "overrides": {},
+  "command": [
+    "/home/evgeny/projects/RapiDHT/tools/b204_miles.py",
+    "--reps",
+    "8",
+    "--seed",
+    "1"
+  ],
+  "git_commit": "8cc02181793f77e2feb2232b1fd68075557b4db8",
+  "git_dirty": false,
+  "script_sha256": "c6b2845e2add10ef3149decc450991c165e56afc1687c337599d9df0aeaef231",
+  "versions": {
+    "python": "3.12.15",
+    "numpy": "2.5.4",
+    "rapidht": "0.1.0"
+  },
+  "rapidht_gpu": true,
+  "host": "evgeny",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "started": "2026-11-30T20:53:20+04:00",
+  "seconds": 174.31,
+  "exit_code": 0,
+  "output_sha256": "3c27b9601be8a749a0fdfae28ce0cc5ac35f1c0b8e6ccac80c244e0b1acd6525"
+}
