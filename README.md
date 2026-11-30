@@ -63,7 +63,7 @@ transform, so this is not a micro-optimisation.
 | | |
 | --- | --- |
 | 🧊 **True multidimensional** | Not the separable product of 1D transforms — the per-axis passes are followed by the Bracewell correction, and the tests check this against a directly evaluated definition |
-| 🖥️ **Four backends** | `CPU` (OpenMP butterflies), `GPUFactored` (CUDA, N = N₁·N₂ factorisation in shared memory, in place), `GPU` (CUDA, dense matrices through cuBLAS), `RFFT` (real FFT, 1D only) |
+| 🖥️ **Five backends** | `CPU` (OpenMP butterflies), `GPUFactored` (CUDA, N = N₁·N₂ factorisation in shared memory, in place), `GPUFFT` (cuFFT R2C and a Hartley pass, any extents), `GPU` (CUDA, dense matrices through cuBLAS), `RFFT` (real FFT, 1D only); `FastestGpuMode` measures which GPU backend is faster for an extent |
 | 📌 **Device-resident data** | `DeviceVolume` keeps a volume on the card so a pipeline pays for the transfer once |
 | 🩻 **Integer tomograms** | `uint8` and `uint16` voxels in and out, read and written by the transform's own passes — no float copy of the input, two bytes a voxel across the bus |
 | 🧩 **Optional everything** | CUDA and MPI are off by default; the public headers name no CUDA type, so consuming the library needs no toolkit |
@@ -141,6 +141,7 @@ ForwardTransform
 ├── GPU          ─ per-axis GEMM (cuBLAS) ─ Bracewell correction
 ├── GPUFactored  ─ per axis N = N₁·N₂, two small multiplies in shared memory,
 │                  in place ─ Bracewell fused into the last pass
+├── GPUFFT       ─ cuFFT R2C into a half spectrum ─ Re(X) − Im(X) back in place
 └── RFFT         ─ real FFT, then Re(X) − Im(X)                [1D only]
 ```
 
@@ -247,8 +248,10 @@ pip install ".[test]" && pytest
 
 Built with `RAPIDHT_CUDA=1`, the transforms and the circular convolution also
 take arrays on a CUDA device — PyTorch or CuPy tensors, through DLPack — and
-work on them where they are, on `Modes::GPUFactored`: nothing crosses the bus,
-and in place the transform needs no device memory beyond the data. Leading axes
+work on them where they are: nothing crosses the bus. `HartleyTransform`
+picks the faster GPU backend for its shape on first use (`gpu_backend="auto"`;
+`"factored"` needs no device memory beyond the data, `"fft"` takes any
+extents). Leading axes
 beyond the transform's shape are a batch:
 
 ```python
@@ -319,8 +322,16 @@ kernel, `EvenKernelConvolution`, `EvenKernelBank`) fuse the product into the x
 pass and take five passes over the volume instead of seven: a 512³ convolution
 takes 18.4 ms against 20.0 ms through cuFFT R2C + C2R (0.86–0.94 of cuFFT from
 128³ to 512³), with half its memory (512 against 1 028 MiB). At
-1024 × 1024 × 512 it is still 1.10 times slower. In `double` the CPU backend is the faster
-one, because a GeForce runs FP64 at 1/64 of FP32. The full tables, the method
+1024 × 1024 × 512 it is still 1.10 times slower.
+
+`Modes::GPUFFT` is the other way round: cuFFT with the conversion inside the
+library, as fast as the cuFFT baseline above, about one volume of extra memory,
+and any extents, not only powers of two. It is the faster backend on small
+volumes, on 2D images (1.4–2.3× at 512²–2048²) and in `double`, where a
+GeForce runs FP64 at 1/64 of FP32 and cuFFT does half the arithmetic of the
+factored kernels: 512³ in double takes 72 ms on the device against 442 ms on
+six CPU cores. `FastestGpuMode<T>(w, h, d)` times both and returns the faster.
+The full tables, the method
 and the history
 are in **[docs/benchmarks.md](docs/benchmarks.md)**.
 

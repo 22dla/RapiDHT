@@ -62,6 +62,32 @@ def test_device_transforms_match_numpy_fft(shape, dtype):
 
 
 @needs_gpu
+@pytest.mark.parametrize("backend", ["factored", "fft", "auto"])
+def test_every_gpu_backend_gives_the_transform(backend):
+    shape = (16, 8, 32)
+    t = rapidht.HartleyTransform(shape, dtype=np.float32, gpu_backend=backend)
+    assert t.gpu_mode is None
+    x = device_signal(shape)
+    ref = x.cpu().numpy().astype(np.float64)
+    assert close(t.forward(x), numpy_dht(ref), torch.float32)
+    assert close(t.separable(x), numpy_separable_dht(ref), torch.float32)
+    assert t.gpu_mode == (backend if backend != "auto" else t.gpu_mode)
+    assert t.gpu_mode in ("factored", "fft")
+
+
+@needs_gpu
+@pytest.mark.parametrize("shape", [(12,), (10, 6), (12, 6, 10), (3, 5, 7)])
+def test_device_extents_need_not_be_powers_of_two(shape):
+    x = device_signal(shape, torch.float64)
+    ref = x.cpu().numpy()
+    assert close(rapidht.dht(x), numpy_dht(ref), torch.float64)
+    assert close(rapidht.separable_dht(x), numpy_separable_dht(ref), torch.float64)
+    assert close(rapidht.idht(rapidht.dht(x)), ref, torch.float64)
+    with pytest.raises(ValueError):
+        rapidht.HartleyTransform(shape, gpu_backend="factored").forward(x)
+
+
+@needs_gpu
 def test_leading_axes_are_a_batch_on_device_and_host():
     shape = (8, 4, 16)
     t = rapidht.HartleyTransform(shape, dtype=np.float32)

@@ -36,15 +36,15 @@ cmake --preset cpu && cmake --build --preset cpu -j && ctest --preset cpu
 # ноутбук (Windows)
 cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset windows-cpu
 ```
-Ожидается 163 теста; без GPU 38 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 155), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
+Ожидается 166 тестов; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 158), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
-pip install ".[test]" && pytest          # 82 теста: 58 на CPU (без torch один пропускается) и 24 GPU в test_cuda.py
+pip install ".[test]" && pytest          # 89 тестов: 58 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
 RAPIDHT_CUDA=1 pip install ".[test]"     # с GPU-путём для torch/CuPy на устройстве (своя папка build-python/cuda-*)
 # в окружении hno-porous (там torch с CUDA): RAPIDHT_CUDA=1 uv pip install --python .venv/bin/python ~/projects/RapiDHT
 ```
-После правок C++ пакет пересобрать той же командой. `test_cuda.py` идёт только при torch с CUDA; в пакете без CUDA из него проверяется один отказ, остальные 23 пропускаются.
+После правок C++ пакет пересобрать той же командой. `test_cuda.py` идёт только при torch с CUDA; в пакете без CUDA из него проверяется один отказ, остальные 30 пропускаются.
 
 ## Правила кода
 - Форматирование — clang-format 21.1.8 по `.clang-format` (в CI — колесо с PyPI той же версии, на десктопе — `clang-format-21`); CI падает на любом расхождении. Перед коммитом: `clang-format-21 -i` на изменённых `.h/.cpp/.cu/.cuh` (кроме `3dparty/`). На Windows — `pip install clang-format==21.1.8`: clang-format из Visual Studio другой версии.

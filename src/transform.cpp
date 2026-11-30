@@ -17,6 +17,7 @@
 #include "internal/kernels.h"
 #endif
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -121,6 +122,14 @@ HartleyTransform<T>::HartleyTransform(size_t width, size_t height, size_t depth,
         ThrowGpuUnavailable();
 #endif
     }
+    if (_mode == Modes::GPUFFT) {
+        // The plan and the half spectrum; no matrices, no cuBLAS. Without CUDA
+        // InitializeFft throws as the other device modes do.
+#ifdef RAPIDHT_WITH_CUDA
+        _impl = std::make_unique<Impl>();
+#endif
+        InitializeFft();
+    }
 }
 
 namespace {
@@ -181,6 +190,9 @@ void HartleyTransform<T>::ForwardTransform(T* data)
             break;
         case Modes::GPUFactored:
             FactoredOnHost(data, false);
+            break;
+        case Modes::GPUFFT:
+            FftOnHost(data, false);
             break;
     }
 }
@@ -263,6 +275,24 @@ void HartleyTransform<T>::FactoredOnHost(T*, bool)
     ThrowGpuUnavailable();
 }
 
+template <typename T>
+void HartleyTransform<T>::InitializeFft()
+{
+    ThrowGpuUnavailable();
+}
+
+template <typename T>
+void HartleyTransform<T>::FftOnDevice(T*, bool)
+{
+    ThrowGpuUnavailable();
+}
+
+template <typename T>
+void HartleyTransform<T>::FftOnHost(T*, bool)
+{
+    ThrowGpuUnavailable();
+}
+
 #endif
 
 template <typename T>
@@ -272,9 +302,13 @@ void HartleyTransform<T>::TransformOnDevice(T* deviceInOut, T* deviceScratch, bo
         FactoredOnDevice(deviceInOut, separable);
         return;
     }
+    if (_mode == Modes::GPUFFT) {
+        FftOnDevice(deviceInOut, separable);
+        return;
+    }
     if (_mode != Modes::GPU) {
         throw std::invalid_argument(
-            "Device-resident transforms require a device mode (Modes::GPU or Modes::GPUFactored); this object was built for another mode.");
+            "Device-resident transforms require a device mode (Modes::GPU, Modes::GPUFactored or Modes::GPUFFT); this object was built for another mode.");
     }
 
     const bool is1D = (Height() == 0 && Depth() == 0);
@@ -296,7 +330,7 @@ void HartleyTransform<T>::CheckResidentVolume(const DeviceVolume<T>& volume) con
     // the callers read _impl->scratchB right after this returns.
     if (!IsDeviceMode()) {
         throw std::invalid_argument(
-            "Device-resident transforms require a device mode (Modes::GPU or Modes::GPUFactored); this object was built for another mode.");
+            "Device-resident transforms require a device mode (Modes::GPU, Modes::GPUFactored or Modes::GPUFFT); this object was built for another mode.");
     }
 
     const size_t expected = Width() * (Height() == 0 ? size_t { 1 } : Height())
@@ -657,6 +691,53 @@ template class DeviceVolume<double>;
 
 template class HartleyTransform<float>;
 template class HartleyTransform<double>;
+
+template <typename T>
+Modes FastestGpuMode(size_t width, size_t height, size_t depth)
+{
+    if (!kCudaEnabled) {
+        ThrowGpuUnavailable();
+    }
+    auto make = [&](Modes mode) -> std::unique_ptr<HartleyTransform<T>> {
+        try {
+            return std::make_unique<HartleyTransform<T>>(width, height, depth, mode);
+        } catch (const std::exception&) {
+            // An extent the mode does not take, or no room for its buffers. A
+            // failed allocation also leaves the error for the next check.
+#ifdef RAPIDHT_WITH_CUDA
+            (void)cudaGetLastError();
+#endif
+            return nullptr;
+        }
+    };
+    const auto factored = make(Modes::GPUFactored);
+    const auto fft = make(Modes::GPUFFT);
+    if (!factored && !fft) {
+        throw std::invalid_argument("FastestGpuMode: neither GPUFactored nor GPUFFT can transform this extent.");
+    }
+    if (!factored || !fft) {
+        return factored ? Modes::GPUFactored : Modes::GPUFFT;
+    }
+
+    const size_t count = width * (height == 0 ? 1 : height) * (depth == 0 ? 1 : depth);
+    DeviceVolume<T> volume(count);
+    volume.Upload(std::vector<T>(count, T(0)).data());
+    auto best = [&](HartleyTransform<T>& transform) {
+        transform.ForwardTransform(volume); // warm-up: first launches, lazy module loading
+        double fastest = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            transform.ForwardTransform(volume); // returns once the device is done
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            fastest = (i == 0 || seconds < fastest) ? seconds : fastest;
+        }
+        return fastest;
+    };
+    return best(*factored) <= best(*fft) ? Modes::GPUFactored : Modes::GPUFFT;
+}
+
+template Modes FastestGpuMode<float>(size_t, size_t, size_t);
+template Modes FastestGpuMode<double>(size_t, size_t, size_t);
 
 template void HartleyTransform<float>::FactoredFromIntegers<std::uint8_t>(
     const std::uint8_t*, DeviceVolume<float>&, const internal::IntegerOffset&, bool);

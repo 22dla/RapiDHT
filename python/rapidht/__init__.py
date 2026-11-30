@@ -354,16 +354,29 @@ class HartleyTransform:
     once per shape and reuse, like an FFT plan.
 
     Takes numpy arrays (CPU) and CUDA arrays -- PyTorch, CuPy -- (the GPU; float32 there,
-    float64 is ~64 times slower on GeForce cards, axes up to 2048). Leading axes beyond
+    float64 is ~64 times slower on GeForce cards). On the GPU, gpu_backend picks the
+    backend: 'factored' (in place in shared memory, no extra device memory; axes up to
+    2048, powers of two), 'fft' (cuFFT and a Hartley pass; about one volume of extra
+    memory; any extents) or 'auto', the faster of the two for this shape measured on the
+    first device call (gpu_mode then tells which). Leading axes beyond
     `shape` are a batch. Each call returns a new array of the input's kind, or with
     inplace=True transforms `a` itself (which must then be C-contiguous and of `dtype`)
     and returns it.
     """
 
-    def __init__(self, shape: Sequence[int], dtype=np.float64):
+    _BACKENDS = ("auto", "factored", "fft")
+
+    def __init__(self, shape: Sequence[int], dtype=np.float64, gpu_backend: str = "auto"):
         self.shape = tuple(int(n) for n in shape)
         self.dtype = np.dtype(dtype)
-        self._impl = getattr(_rapidht, "_Transform_" + _suffix(self.dtype))(*_extent(self.shape))
+        self.gpu_backend = _choice(gpu_backend, self._BACKENDS, "gpu_backend")
+        cls = getattr(_rapidht, "_Transform_" + _suffix(self.dtype))
+        self._impl = cls(*_extent(self.shape), self._BACKENDS.index(gpu_backend))
+
+    @property
+    def gpu_mode(self):
+        """'factored' or 'fft' once the GPU has been used, None before."""
+        return self._impl.gpu_mode
 
     def _run(self, a, method: str, inplace: bool):
         out = _operand(a, self.dtype, inplace, self.shape, "given at construction")
@@ -380,22 +393,33 @@ class HartleyTransform:
         return self._run(a, "separable", inplace)
 
     def __repr__(self) -> str:
-        return f"HartleyTransform(shape={self.shape}, dtype={self.dtype.name})"
+        return f"HartleyTransform(shape={self.shape}, dtype={self.dtype.name}, gpu_backend={self.gpu_backend!r})"
+
+
+def _one_shot(a, dtype) -> HartleyTransform:
+    """The transform behind dht, idht and separable_dht. On the GPU it does not measure
+    (that would cost more than the transform): 'factored' where it applies, else 'fft'."""
+    shape = tuple(int(n) for n in (a.shape if _on_device(a) else np.shape(a)))
+    factored = all(0 < n <= 2048 and n & (n - 1) == 0 for n in shape)
+    return HartleyTransform(shape, _float_dtype(a, dtype), gpu_backend="factored" if factored else "fft")
 
 
 def dht(a, dtype=None):
-    """The true multidimensional DHT of a (1D, 2D or 3D, powers of two), unnormalised."""
-    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).forward(a)
+    """The true multidimensional DHT of a (1D, 2D or 3D), unnormalised.
+
+    Powers of two on the CPU; any extents on the GPU.
+    """
+    return _one_shot(a, dtype).forward(a)
 
 
 def idht(a, dtype=None):
     """The inverse DHT: dht(a) / N."""
-    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).inverse(a)
+    return _one_shot(a, dtype).inverse(a)
 
 
 def separable_dht(a, dtype=None):
     """The 1D DHT along every axis, no Bracewell pass; its own inverse up to N."""
-    return HartleyTransform(np.shape(a) if not _on_device(a) else a.shape, _float_dtype(a, dtype)).separable(a)
+    return _one_shot(a, dtype).separable(a)
 
 
 class CircularConvolution:

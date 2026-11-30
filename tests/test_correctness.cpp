@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numeric>
@@ -883,4 +884,144 @@ TEST(Correctness, GpuModeIsRejectedWhenNotCompiledIn)
         GTEST_SKIP() << "Built with CUDA support, so Modes::GPU is available";
     }
     EXPECT_THROW(HartleyTransform<double>(8, 0, 0, Modes::GPU), std::runtime_error);
+    EXPECT_THROW(HartleyTransform<double>(8, 0, 0, Modes::GPUFFT), std::runtime_error);
+    EXPECT_THROW(FastestGpuMode<float>(64, 64, 64), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------
+// Modes::GPUFFT (B-105): cuFFT R2C and the Hartley pass, against the O(N^2)
+// definitions -- on extents that are not powers of two as well, which this
+// mode takes and the others do not.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// The separable transform by definition: the 1D DHT along x, then y, then z.
+std::vector<double> ReferenceSeparable(std::vector<double> v, const Dims& dims)
+{
+    const double kTwoPi = 2.0 * std::acos(-1.0);
+    const size_t extent[3] = { dims.width, dims.height, dims.depth };
+    const size_t stride[3] = { 1, dims.width, dims.width * dims.height };
+    for (int axis = 0; axis < 3; ++axis) {
+        const size_t n = extent[axis];
+        if (n == 1) {
+            continue;
+        }
+        std::vector<double> out(v.size());
+        for (size_t start = 0; start < v.size(); ++start) {
+            if ((start / stride[axis]) % n != 0) {
+                continue; // not the first element of a line along `axis`
+            }
+            for (size_t k = 0; k < n; ++k) {
+                double sum = 0.0;
+                for (size_t j = 0; j < n; ++j) {
+                    sum += v[start + j * stride[axis]] * Cas(kTwoPi * static_cast<double>(j * k % n) / static_cast<double>(n));
+                }
+                out[start + k * stride[axis]] = sum;
+            }
+        }
+        v.swap(out);
+    }
+    return v;
+}
+
+template <typename T>
+void ExpectFftMatchesDefinition(size_t width, size_t height, size_t depth, double tolerance)
+{
+    SCOPED_TRACE(std::to_string(width) + " x " + std::to_string(height) + " x " + std::to_string(depth));
+    const Dims dims = Dims::Of(width, height, depth);
+    const auto signal = MakeSignal(dims.Total());
+    const auto truth = ReferenceDht(signal, dims);
+    const auto separableTruth = ReferenceSeparable(signal, dims);
+    auto asDouble = [](const std::vector<T>& v) { return std::vector<double>(v.begin(), v.end()); };
+
+    HartleyTransform<T> ht(width, height, depth, Modes::GPUFFT);
+    std::vector<T> data(signal.begin(), signal.end());
+    ht.ForwardTransform(data.data());
+    ExpectClose(asDouble(data), truth, tolerance);
+    ht.InverseTransform(data.data());
+    ExpectClose(asDouble(data), signal, tolerance);
+    data.assign(signal.begin(), signal.end());
+    ht.ForwardSeparable(data.data());
+    ExpectClose(asDouble(data), separableTruth, tolerance);
+
+    // The same on a resident volume, with the same object.
+    DeviceVolume<T> volume(dims.Total());
+    data.assign(signal.begin(), signal.end());
+    volume.Upload(data.data());
+    ht.ForwardTransform(volume);
+    volume.Download(data.data());
+    ExpectClose(asDouble(data), truth, tolerance);
+    ht.InverseTransform(volume);
+    volume.Download(data.data());
+    ExpectClose(asDouble(data), signal, tolerance);
+    ht.ForwardSeparable(volume);
+    volume.Download(data.data());
+    ExpectClose(asDouble(data), separableTruth, tolerance);
+}
+
+} // namespace
+
+TEST(Correctness, FftMatchesDefinition_GPU)
+{
+    SKIP_IF_NO_GPU();
+    const size_t extents[][3] = {
+        { 16, 0, 0 },
+        { 12, 0, 0 },
+        { 1, 0, 0 }, // 1D, one not a power of two, one of length 1
+        { 8, 4, 0 },
+        { 10, 6, 0 },
+        { 7, 1, 0 }, // 2D: odd, and of height 1
+        { 16, 8, 4 },
+        { 12, 6, 10 },
+        { 3, 5, 7 },
+        { 2, 2, 2 }, // 3D
+    };
+    for (const auto& e : extents) {
+        ExpectFftMatchesDefinition<double>(e[0], e[1], e[2], 1e-12);
+        ExpectFftMatchesDefinition<float>(e[0], e[1], e[2], 2e-6);
+    }
+}
+
+TEST(Correctness, FftAgreesWithFactoredOnLargeExtentsAndIntegers_GPU)
+{
+    SKIP_IF_NO_GPU();
+    // Beyond what the O(N^2) definition can check: against the factored path,
+    // which test_factored pins to the definition, on extents of its kernels.
+    for (const auto& e : { std::array<size_t, 3> { 128, 64, 32 }, std::array<size_t, 3> { 1024, 512, 0 } }) {
+        const size_t count = e[0] * e[1] * (e[2] == 0 ? 1 : e[2]);
+        const auto signal = MakeSignal(count);
+        std::vector<float> a(signal.begin(), signal.end()), b = a;
+        HartleyTransform<float>(e[0], e[1], e[2], Modes::GPUFFT).ForwardTransform(a.data());
+        HartleyTransform<float>(e[0], e[1], e[2], Modes::GPUFactored).ForwardTransform(b.data());
+        ExpectClose(std::vector<double>(a.begin(), a.end()), std::vector<double>(b.begin(), b.end()), 2e-6);
+    }
+    // The integer host overloads take the float path on this mode, as on the CPU.
+    const size_t w = 32, h = 16, d = 8;
+    std::vector<std::uint16_t> voxels(w * h * d);
+    for (size_t i = 0; i < voxels.size(); ++i) {
+        voxels[i] = static_cast<std::uint16_t>(30000 + (i * 2654435761u) % 4096);
+    }
+    std::vector<float> viaFft(voxels.size()), viaCpu(voxels.size());
+    HartleyTransform<float>(w, h, d, Modes::GPUFFT).ForwardTransform(voxels.data(), viaFft.data());
+    HartleyTransform<float>(w, h, d, Modes::CPU).ForwardTransform(voxels.data(), viaCpu.data());
+    ExpectClose(std::vector<double>(viaFft.begin(), viaFft.end()), std::vector<double>(viaCpu.begin(), viaCpu.end()),
+        2e-6);
+    std::vector<std::uint16_t> back(voxels.size());
+    HartleyTransform<float>(w, h, d, Modes::GPUFFT).InverseTransform(viaFft.data(), back.data());
+    EXPECT_EQ(back, voxels);
+}
+
+TEST(Correctness, FastestGpuModePicksAModeThatCanTransform_GPU)
+{
+    SKIP_IF_NO_GPU();
+    // Only GPUFFT takes these: not a power of two, and an axis beyond 2048.
+    EXPECT_EQ(FastestGpuMode<float>(12, 6, 10), Modes::GPUFFT);
+    EXPECT_EQ(FastestGpuMode<float>(4096, 0, 0), Modes::GPUFFT);
+    // Both take these; whichever is faster, it must work.
+    for (const auto& e : { std::array<size_t, 3> { 64, 64, 64 }, std::array<size_t, 3> { 512, 512, 0 } }) {
+        const Modes mode = FastestGpuMode<float>(e[0], e[1], e[2]);
+        EXPECT_TRUE(mode == Modes::GPUFactored || mode == Modes::GPUFFT);
+        EXPECT_NO_THROW(HartleyTransform<float>(e[0], e[1], e[2], mode));
+    }
 }

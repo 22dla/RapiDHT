@@ -37,7 +37,7 @@ target_link_libraries(coreht PRIVATE rapidht_warnings)
 if(RAPIDHT_WITH_CUDA)
     # PRIVATE: the device state hides behind HartleyTransform::Impl, so no
     # installed header names a CUDA type and consumers need no toolkit.
-    target_link_libraries(coreht PRIVATE CUDA::cudart CUDA::cublas)
+    target_link_libraries(coreht PRIVATE CUDA::cudart CUDA::cublas CUDA::cufft)
 
     # Separable compilation used to be on. It is only needed when device code
     # in one translation unit calls device code in another, and there is a

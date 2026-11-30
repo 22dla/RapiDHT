@@ -1396,6 +1396,46 @@ void BracewellInPlace3D(T* data, int W, int H, int D)
     RAPIDHT_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace {
+
+/// Column x of the stored half and, for 0 < x < W/2, its mirror (W - x, -y, -z):
+/// X(-k) = conj X(k), so H there is Re X + Im X. See SpectrumToHartley in kernels.h.
+template <typename T>
+__global__ void SpectrumToHartleyKernel(const T* __restrict__ spectrum, T* __restrict__ out, int W, int H, int D)
+{
+    const int half = W / 2 + 1;
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    const int z = blockIdx.z * blockDim.z + threadIdx.z;
+    if (x >= half || y >= H || z >= D) {
+        return;
+    }
+    const size_t c = 2 * (static_cast<size_t>(half) * (y + static_cast<size_t>(H) * z) + x);
+    const T re = spectrum[c];
+    const T im = spectrum[c + 1];
+    out[static_cast<size_t>(W) * (y + static_cast<size_t>(H) * z) + x] = re - im;
+    if (x > 0 && 2 * x < W) {
+        const int ym = (y == 0) ? 0 : H - y;
+        const int zm = (z == 0) ? 0 : D - z;
+        out[static_cast<size_t>(W) * (ym + static_cast<size_t>(H) * zm) + (W - x)] = re + im;
+    }
+}
+
+} // namespace
+
+template <typename T>
+void SpectrumToHartley(const T* spectrum, T* out, int W, int H, int D)
+{
+    const int half = W / 2 + 1;
+    const dim3 block(32, 4, 2);
+    const dim3 grid((half + block.x - 1) / block.x, (H + block.y - 1) / block.y, (D + block.z - 1) / block.z);
+    SpectrumToHartleyKernel<T><<<grid, block>>>(spectrum, out, W, H, D);
+    RAPIDHT_CUDA_CHECK(cudaGetLastError());
+}
+
+template void SpectrumToHartley<float>(const float*, float*, int, int, int);
+template void SpectrumToHartley<double>(const double*, double*, int, int, int);
+
 template void FactoredAxis<float>(float*, const FactoredAxisTables<float>&, size_t, size_t, size_t, size_t, size_t);
 template void FactoredAxis<double>(
     double*, const FactoredAxisTables<double>&, size_t, size_t, size_t, size_t, size_t);

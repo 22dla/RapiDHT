@@ -15,6 +15,7 @@
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
+#include <cufft.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -534,6 +535,77 @@ void HartleyTransform<T>::FactoredOnHost(T* hostData, bool separable)
     staging.Download(hostData, total);
 }
 
+/* ------------------------------ Modes::GPUFFT ----------------------------- */
+
+/*
+ * B-105. cuFFT computes the real-to-complex transform into a half spectrum
+ * (out of place: an in-place R2C would need the input padded to W/2 + 1
+ * complex values per line, which the caller's layout is not), and one pass
+ * turns it into the Hartley transform in the caller's buffer. The separable
+ * transform is that one with the Bracewell pass applied once more, since the
+ * Bracewell combination B is an involution and H = B S.
+ */
+template <typename T>
+void HartleyTransform<T>::InitializeFft()
+{
+    const size_t W = Width();
+    const size_t H = (Height() == 0 ? 1 : Height());
+    const size_t D = (Depth() == 0 ? 1 : Depth());
+    constexpr size_t kMaxInt = 2147483647u;
+    if (W > kMaxInt || H > kMaxInt || D > kMaxInt) {
+        throw std::invalid_argument("Modes::GPUFFT: an extent exceeds what cuFFT takes.");
+    }
+    constexpr cufftType kType = std::is_same<T, float>::value ? CUFFT_R2C : CUFFT_D2Z;
+    _impl->fftPlan = std::make_unique<internal::CufftPlan>();
+    cufftHandle handle = 0;
+    if (Height() == 0) {
+        RAPIDHT_CUFFT_CHECK(cufftPlan1d(&handle, static_cast<int>(W), kType, 1));
+    } else if (Depth() == 0) {
+        RAPIDHT_CUFFT_CHECK(cufftPlan2d(&handle, static_cast<int>(H), static_cast<int>(W), kType));
+    } else {
+        RAPIDHT_CUFFT_CHECK(
+            cufftPlan3d(&handle, static_cast<int>(D), static_cast<int>(H), static_cast<int>(W), kType));
+    }
+    *_impl->fftPlan->Create() = handle;
+    _impl->fftSpectrum.Resize(2 * (W / 2 + 1) * H * D);
+}
+
+template <typename T>
+void HartleyTransform<T>::FftOnDevice(T* deviceData, bool separable)
+{
+    PROFILE_FUNCTION();
+    const int W = static_cast<int>(Width());
+    const int H = static_cast<int>(Height() == 0 ? 1 : Height());
+    const int D = static_cast<int>(Depth() == 0 ? 1 : Depth());
+    T* spectrum = _impl->fftSpectrum.Data();
+    if constexpr (std::is_same<T, float>::value) {
+        RAPIDHT_CUFFT_CHECK(cufftExecR2C(_impl->fftPlan->Get(), reinterpret_cast<cufftReal*>(deviceData),
+            reinterpret_cast<cufftComplex*>(spectrum)));
+    } else {
+        RAPIDHT_CUFFT_CHECK(cufftExecD2Z(_impl->fftPlan->Get(), reinterpret_cast<cufftDoubleReal*>(deviceData),
+            reinterpret_cast<cufftDoubleComplex*>(spectrum)));
+    }
+    SpectrumToHartley(static_cast<const T*>(spectrum), deviceData, W, H, D);
+    if (separable && Height() > 0) {
+        if (Depth() == 0) {
+            BracewellInPlace2D(deviceData, W, H);
+        } else {
+            BracewellInPlace3D(deviceData, W, H, D);
+        }
+    }
+    RAPIDHT_CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+template <typename T>
+void HartleyTransform<T>::FftOnHost(T* hostData, bool separable)
+{
+    const size_t total = Width() * (Height() == 0 ? 1 : Height()) * (Depth() == 0 ? 1 : Depth());
+    auto& staging = _impl->Staging(total);
+    staging.Upload(hostData, total);
+    FftOnDevice(staging.Data(), separable);
+    staging.Download(hostData, total);
+}
+
 // Explicit instantiation is per translation unit: it only reaches members
 // whose definition is visible here, so each backend file instantiates its
 // own.
@@ -545,6 +617,9 @@ template void HartleyTransform<double>::DHT3DCuda(double*, bool);
 template void HartleyTransform<double>::DHT3DOnDevice(double*, double*, bool);
 template void HartleyTransform<double>::FactoredOnDevice(double*, bool);
 template void HartleyTransform<double>::FactoredOnHost(double*, bool);
+template void HartleyTransform<double>::InitializeFft();
+template void HartleyTransform<double>::FftOnDevice(double*, bool);
+template void HartleyTransform<double>::FftOnHost(double*, bool);
 template void HartleyTransform<double>::FactoredConvolvePasses(double*, const double*, bool, const double*, bool);
 template void HartleyTransform<float>::DHT1DCuda(float*);
 template void HartleyTransform<float>::DHT1DOnDevice(float*, float*);
@@ -554,6 +629,9 @@ template void HartleyTransform<float>::DHT3DCuda(float*, bool);
 template void HartleyTransform<float>::DHT3DOnDevice(float*, float*, bool);
 template void HartleyTransform<float>::FactoredOnDevice(float*, bool);
 template void HartleyTransform<float>::FactoredOnHost(float*, bool);
+template void HartleyTransform<float>::InitializeFft();
+template void HartleyTransform<float>::FftOnDevice(float*, bool);
+template void HartleyTransform<float>::FftOnHost(float*, bool);
 template void HartleyTransform<float>::FactoredConvolvePasses(float*, const float*, bool, const float*, bool);
 /*
  * R-5 step 4.2: the inverse of an integer volume. The offset goes into the

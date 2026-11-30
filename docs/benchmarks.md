@@ -1306,6 +1306,62 @@ from the host takes 1.6–1.8 times as long as the integer entry point
   host memory the integer path takes 0.56–0.62 of what the library needed
   before R-5 for a uint16 volume.
 
+## The cuFFT backend and the choice between the two (B-105, 2026-11-30)
+
+`Modes::GPUFFT` is cuFFT R2C into a half spectrum plus one pass
+H = Re X − Im X back into the volume (the separable transform: one more
+Bracewell pass). `FastestGpuMode<T>(w, h, d)` times it against
+`Modes::GPUFactored` on a scratch volume and returns the faster. Desktop,
+RTX 3060 Ti, CUDA 13.2, `native`; resident volumes, median of 7, cv ≤ 0.32 %;
+`benchmarks/results/2026-11-30_evgeny_b105.json`. Extra memory is what the
+driver reports beyond the volume (pool granularity 32 MiB).
+
+| f32, true transform | GPUFactored | GPUFFT | ratio | cuFFT baseline | extra MiB (factored / FFT) | `FastestGpuMode` |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 64³ | 32.0 µs | **20.0 µs** | 1.60 | 20.0 | 0 / 0 | FFT |
+| 128³ | **148 µs** | 175 µs | 0.85 | 175 | 0 / 0 | factored |
+| 256³ | **1.15 ms** | 1.33 ms | 0.87 | 1.33 | 32 / 96 | factored |
+| 512³ | **9.40 ms** | 10.67 ms | 0.88 | 10.67 | 32 / 544 | factored |
+| 1024 × 1024 × 512 | 44.7 ms | **44.4 ms** | 1.01 | does not fit | 32 / 2 080 | FFT |
+| 128² | 11.2 µs | 11.1 µs | 1.01 | 11.2 | 0 / 0 | FFT |
+| 512² | 27.7 µs | **17.4 µs** | 1.59 | 17.5 | 0 / 0 | FFT |
+| 1024² | 99.2 µs | **70.9 µs** | 1.40 | 70.7 | 0 / 0 | FFT |
+| 2048² | 664 µs | **285 µs** | 2.33 | 285 | 0 / 32 | FFT |
+
+(ratio = factored / FFT; the cuFFT baseline is `cuFFT/` of the R-4 table, the
+same arithmetic outside the library.)
+
+| f64, true transform | GPUFactored | GPUFFT | ratio | CPU, 6 threads (2026-11-06) |
+| --- | ---: | ---: | ---: | ---: |
+| 128³ | 1.48 ms | **1.00 ms** | 1.48 | 2.81 ms |
+| 256³ | 13.7 ms | **8.04 ms** | 1.71 | 40.4 ms |
+| 512³ | 150 ms | **71.6 ms** | 2.09 | 442 ms |
+
+Separable transform (no Bracewell pass): the factored path skips a pass, the
+FFT one adds one. In float the factored path then wins wherever it wins the
+true transform and also at 1024 × 1024 × 512 (42.2 against 54.8 ms) and at
+128² and 1024² (11.4 / 81.8 against 12.8 / 88.2 µs); FFT keeps 64³, 512²
+(20.6 against 21.8 µs) and 2048² (365 against 398 µs), and every size in
+double (76.9 against 144 ms at 512³). `FastestGpuMode` times the true
+transform, so for a separable-only workload choose by this paragraph.
+
+What follows:
+
+- **The library's cuFFT path costs nothing over the baseline**: `GPUFFT`
+  equals `cuFFT/` to the tenth of a microsecond on every size — same R2C, same
+  conversion kernel.
+- **Neither backend wins everywhere.** Factored wins 128³–512³ in float
+  (0.85–0.88) with 1/3–1/17 of the memory; FFT wins small volumes, 2D images
+  (1.4–2.3×) and, by 1 %, 1024 × 1024 × 512 in float — where it fits only
+  because the volume and the half spectrum (4.1 GB) still fit on 8 GB.
+- **Double on the GPU is now worth it.** The factored kernels do twice the
+  arithmetic of an FFT, and FP64 is what the card is short of: cuFFT's D2Z is
+  1.5–2.1× faster, and 512³ in double takes 72 ms on the device against 442 ms
+  on the six CPU cores.
+- `FastestGpuMode`, asked from Python on every row above but 512³ in double,
+  picked the faster mode each time. At 128² (11.1 against 11.2 µs) and
+  1024 × 1024 × 512 the two are within 1 %, so either answer is right there.
+
 ## FFTW, for reference
 
 `FFTW_DHT` in double takes 15 871 / 144 146 / 1 500 455 µs on the same volumes

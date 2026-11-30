@@ -187,6 +187,16 @@ void BracewellInPlace2D(T* data, int W, int H);
 template <typename T>
 void BracewellInPlace3D(T* data, int W, int H, int D);
 
+/**
+ * Modes::GPUFFT (B-105): the half spectrum of a real R2C transform,
+ * (W/2 + 1) x H x D complex values as pairs of T, into the full Hartley
+ * transform of W x H x D values, H(k) = Re X(k) - Im X(k). One thread per
+ * stored coefficient writes it and its Hermitian mirror, so the spectrum is
+ * read once (R-4 step 0.3). Any extents.
+ */
+template <typename T>
+void SpectrumToHartley(const T* spectrum, T* out, int W, int H, int D);
+
 /// Fills a square device matrix with cas(2*pi*k*j/height).
 void InitializeHartleyMatrix(double* deviceMatrix, size_t height);
 void InitializeHartleyMatrix(float* deviceMatrix, size_t height);

@@ -1223,6 +1223,36 @@ void RegisterFactored(const Extent* extents, size_t n, const char* rank, const c
 #endif
 }
 
+/*
+ * B-105: the library's own cuFFT backend, Modes::GPUFFT, on a resident volume
+ * -- cuFFT R2C plus the Hartley pass, the same arithmetic as cuFFT/ but inside
+ * the library and also in double. Next to FactoredResident/ for every extent;
+ * FastestGpuMode chooses between the two.
+ */
+template <typename T>
+void RegisterFft(const Extent* extents, size_t n, const char* rank, const char* type)
+{
+#ifdef RAPIDHT_WITH_CUDA
+    for (size_t i = 0; i < n; ++i) {
+        const Extent e = extents[i];
+        const std::string suffix = std::string(type) + "/" + rank + "/" + Describe(e);
+        benchmark::RegisterBenchmark(("FftResident/" + suffix).c_str(),
+            [e](benchmark::State& s) { BM_Resident<T>(s, e.width, e.height, e.depth, false, Modes::GPUFFT); })
+            ->Unit(benchmark::kMicrosecond);
+        if (e.height > 0) {
+            benchmark::RegisterBenchmark(("FftResidentSeparable/" + suffix).c_str(),
+                [e](benchmark::State& s) { BM_Resident<T>(s, e.width, e.height, e.depth, true, Modes::GPUFFT); })
+                ->Unit(benchmark::kMicrosecond);
+        }
+    }
+#else
+    (void)extents;
+    (void)n;
+    (void)rank;
+    (void)type;
+#endif
+}
+
 template <typename T>
 void RegisterFor(const Extent* extents, size_t n, const char* rank, const char* type)
 {
@@ -2259,11 +2289,15 @@ int main(int argc, char** argv)
     RegisterFor<float>(kExtents3D, CountOf(kExtents3D), "3D", "f32");
     RegisterCufft(kExtents3D, CountOf(kExtents3D), "3D");
     RegisterFactored<double>(kExtents3D, CountOf(kExtents3D), "3D", "f64");
+    RegisterFft<double>(kExtents3D, CountOf(kExtents3D), "3D", "f64");
     RegisterFactored<float>(kExtents3D, CountOf(kExtents3D), "3D", "f32");
+    RegisterFft<float>(kExtents3D, CountOf(kExtents3D), "3D", "f32");
     RegisterCufft(kExtentsR4Only3D, CountOf(kExtentsR4Only3D), "3D");
     RegisterFactored<float>(kExtentsR4Only3D, CountOf(kExtentsR4Only3D), "3D", "f32");
+    RegisterFft<float>(kExtentsR4Only3D, CountOf(kExtentsR4Only3D), "3D", "f32");
     RegisterCufft(kExtentsR6Float3D, CountOf(kExtentsR6Float3D), "3D", false); // cuFFT/ does not fit
     RegisterFactored<float>(kExtentsR6Float3D, CountOf(kExtentsR6Float3D), "3D", "f32");
+    RegisterFft<float>(kExtentsR6Float3D, CountOf(kExtentsR6Float3D), "3D", "f32");
     RegisterIntegerInput(kExtents3D, CountOf(kExtents3D));
     RegisterIntegerInput(kExtentsR5Large3D, CountOf(kExtentsR5Large3D));
 #ifdef RAPIDHT_WITH_CUDA
@@ -2291,8 +2325,10 @@ int main(int argc, char** argv)
     RegisterFor<double>(kExtents2D, CountOf(kExtents2D), "2D", "f64");
     RegisterFor<float>(kExtents2D, CountOf(kExtents2D), "2D", "f32");
     RegisterFactored<float>(kExtents2D, CountOf(kExtents2D), "2D", "f32");
+    RegisterFft<float>(kExtents2D, CountOf(kExtents2D), "2D", "f32");
     RegisterCufft(kExtents2D, CountOf(kExtents2D), "2D");
     RegisterFactored<float>(kExtentsR4Only2D, CountOf(kExtentsR4Only2D), "2D", "f32");
+    RegisterFft<float>(kExtentsR4Only2D, CountOf(kExtentsR4Only2D), "2D", "f32");
     RegisterCufft(kExtentsR4Only2D, CountOf(kExtentsR4Only2D), "2D");
     RegisterConvolution(kExtents2D + 1, CountOf(kExtents2D) - 1, "2D"); // from 512^2
     RegisterConvolution(kExtentsR4Only2D, CountOf(kExtentsR4Only2D), "2D");

@@ -21,6 +21,7 @@
 #include "internal/factored.h"
 
 #include <cublas_v2.h>
+#include <cufft.h>
 #endif
 
 #include <array>
@@ -50,6 +51,24 @@ inline void CublasCheck(cublasStatus_t status, const char* expression, const cha
 namespace RapiDHT {
 namespace internal {
 
+/// Reports a failed cuFFT call by throwing, as CudaCheck does for the runtime.
+inline void CufftCheck(cufftResult status, const char* expression, const char* file, int line)
+{
+    if (status != CUFFT_SUCCESS) {
+        throw std::runtime_error(std::string("cuFFT error ") + std::to_string(static_cast<int>(status))
+                                 + " while evaluating '" + expression + "' at " + file + ":"
+                                 + std::to_string(line));
+    }
+}
+
+} // namespace internal
+} // namespace RapiDHT
+
+#define RAPIDHT_CUFFT_CHECK(status) ::RapiDHT::internal::CufftCheck((status), #status, __FILE__, __LINE__)
+
+namespace RapiDHT {
+namespace internal {
+
 /// Owns a cuBLAS handle. Move-only for the same reason as DeviceArray.
 class CublasHandle {
 public:
@@ -73,6 +92,34 @@ public:
 
 private:
     cublasHandle_t _handle = nullptr;
+};
+
+/// Owns a cuFFT plan (Modes::GPUFFT). Move-only for the same reason as DeviceArray.
+class CufftPlan {
+public:
+    CufftPlan() = default;
+    CufftPlan(const CufftPlan&) = delete;
+    CufftPlan& operator=(const CufftPlan&) = delete;
+
+    ~CufftPlan()
+    {
+        if (_valid) {
+            cufftDestroy(_plan);
+        }
+    }
+
+    /// Takes ownership of a plan the caller has just made.
+    cufftHandle* Create()
+    {
+        _valid = true;
+        return &_plan;
+    }
+
+    cufftHandle Get() const { return _plan; }
+
+private:
+    cufftHandle _plan = 0;
+    bool _valid = false;
 };
 
 } // namespace internal
@@ -137,6 +184,11 @@ struct HartleyTransform<T>::Impl {
 
     // R-5 step 6.1: the integer voxels of the host-pointer integer overloads,
     // as bytes (uint8 or uint16), allocated on first use like `staging`.
+    /// Modes::GPUFFT (B-105): the R2C plan and its half spectrum, (W/2 + 1) x H x D
+    /// complex values stored as pairs of T.
+    std::unique_ptr<internal::CufftPlan> fftPlan;
+    internal::DeviceArray<T> fftSpectrum;
+
     internal::DeviceArray<unsigned char> integerStaging;
     internal::DeviceArray<unsigned char>& IntegerStaging(size_t bytes)
     {

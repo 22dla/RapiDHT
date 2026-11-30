@@ -93,7 +93,7 @@ bg=#FFFFFF</panel_attributes>
       <x>520</x>
       <y>70</y>
       <w>340</w>
-      <h>160</h>
+      <h>175</h>
     </coordinates>
     <panel_attributes>«enumeration»
 *Modes*
@@ -103,6 +103,8 @@ GPU   — CUDA, cas matrices × cuBLAS GEMM
 RFFT  — real FFT, 1D only, for comparison
 GPUFactored  — CUDA, experimental (R-4): two small
     dense multiplies per axis in shared memory, in place
+GPUFFT  — cuFFT R2C + Hartley pass, any extents (B-105)
+FastestGpuMode&lt;T&gt;(w, h, d) times the two
 bg=#FFFFFF</panel_attributes>
     <additional_attributes/>
   </element>
@@ -230,10 +232,10 @@ bg=#FFFFFF</panel_attributes>
       <x>40</x>
       <y>1020</y>
       <w>380</w>
-      <h>205</h>
+      <h>210</h>
     </coordinates>
     <panel_attributes>*HartleyTransform&lt;T&gt;::Impl*
-«exists only for Modes::GPU and Modes::GPUFactored»
+«exists only for the device modes GPU, GPUFactored, GPUFFT»
 --
 +transformMatrices[3]: DeviceArray&lt;T&gt;  — GPU
     — cas(2πkn÷N), one N×N matrix per axis
@@ -241,7 +243,7 @@ bg=#FFFFFF</panel_attributes>
     allocated on first use (Staging(count))
 +scratchB: DeviceArray&lt;T&gt;  — GEMM ping-pong, GPU
 +cublas: unique_ptr&lt;CublasHandle&gt;  — GPU
-+factoredTables[3], factoredSplit[3]  — GPUFactored
++factoredTables[3], factoredSplit[3]  — GPUFactored; fftPlan, fftSpectrum  — GPUFFT
 +integerOffset, integerStaging  — R-5: offset slots; integers of the host path
 bg=#FFFFFF</panel_attributes>
     <additional_attributes/>

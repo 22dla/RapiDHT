@@ -460,6 +460,10 @@ void HartleyTransform<T>::ForwardSeparable(T* data)
         FactoredOnHost(data, true);
         return;
     }
+    if (_mode == Modes::GPUFFT) {
+        FftOnHost(data, true);
+        return;
+    }
     if (_mode == Modes::GPU) {
         // The device paths take a flag rather than having separate copies:
         // the separable transform is the true one minus its last pass.

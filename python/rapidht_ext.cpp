@@ -138,12 +138,19 @@ void EachDeviceVolume(T* data, size_t total, size_t size, const char* caller, F&
 }
 
 /// The transforms of one shape: the CPU one and the device one, each made on first use.
+/// The device mode: 0 the faster of the two, measured (FastestGpuMode), 1 GPUFactored,
+/// 2 GPUFFT.
 template <typename T>
 struct Transform {
     size_t width, height, depth, size;
+    int gpuChoice;
     std::unique_ptr<HartleyTransform<T>> cpu, gpu;
+    Modes gpuMode = Modes::GPUFactored;
 
-    Transform(size_t w, size_t h, size_t d): width(w), height(h), depth(d), size(w * AtLeastOne(h) * AtLeastOne(d)) { }
+    Transform(size_t w, size_t h, size_t d, int choice):
+        width(w), height(h), depth(d), size(w * AtLeastOne(h) * AtLeastOne(d)), gpuChoice(choice)
+    {
+    }
 
     HartleyTransform<T>& Cpu()
     {
@@ -156,7 +163,10 @@ struct Transform {
     HartleyTransform<T>& Gpu()
     {
         if (!gpu) {
-            gpu = std::make_unique<HartleyTransform<T>>(width, height, depth, Modes::GPUFactored);
+            gpuMode = gpuChoice == 1 ? Modes::GPUFactored
+                    : gpuChoice == 2 ? Modes::GPUFFT
+                                     : FastestGpuMode<T>(width, height, depth);
+            gpu = std::make_unique<HartleyTransform<T>>(width, height, depth, gpuMode);
         }
         return *gpu;
     }
@@ -202,7 +212,14 @@ void BindTyped(nb::module_& m, const char* suffix)
 
     using Tr = Transform<T>;
     nb::class_<Tr>(m, ("_Transform_" + sfx).c_str())
-        .def(nb::init<size_t, size_t, size_t>())
+        .def(nb::init<size_t, size_t, size_t, int>())
+        .def_prop_ro("gpu_mode",
+            [](const Tr& t) -> const char* {
+                if (!t.gpu) {
+                    return nullptr;
+                }
+                return t.gpuMode == Modes::GPUFFT ? "fft" : "factored";
+            })
         .def(
             "forward",
             [](Tr& t, Array<T> a) { EachVolume(a.data(), a.size(), t.size, "dht", [&](T* p) { t.Cpu().ForwardTransform(p); }); },

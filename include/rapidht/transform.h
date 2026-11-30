@@ -34,7 +34,14 @@ enum class Modes { CPU, ///< OpenMP, fast Hartley transform.
     /// CUDA, experimental (R-4): every axis as two small dense multiplies in
     /// shared memory, in place, with no device memory beyond the data itself.
     /// Extents up to 2048 per axis. Needs RAPIDHT_WITH_CUDA.
-    GPUFactored
+    GPUFactored,
+    /// CUDA through cuFFT (B-105): a real-to-complex FFT into a half spectrum,
+    /// then one pass H(k) = Re X(k) - Im X(k) back into the data (plus the
+    /// Bracewell pass for the separable transform). Device memory: the half
+    /// spectrum (about one volume) and cuFFT's workspace. Any extents, not
+    /// only powers of two. Faster than GPUFactored in 2D, on small volumes
+    /// and on axes of 1024 and more; see SelectGpuMode. Needs RAPIDHT_WITH_CUDA.
+    GPUFFT
 };
 
 /**
@@ -365,8 +372,21 @@ private:
     /// size or no allocation. Shared by the resident overloads.
     void CheckResidentVolume(const DeviceVolume<T>& volume) const;
 
-    /// True for both device modes, Modes::GPU and Modes::GPUFactored.
-    bool IsDeviceMode() const noexcept { return _mode == Modes::GPU || _mode == Modes::GPUFactored; }
+    /// True for the device modes, Modes::GPU, Modes::GPUFactored and Modes::GPUFFT.
+    bool IsDeviceMode() const noexcept
+    {
+        return _mode == Modes::GPU || _mode == Modes::GPUFactored || _mode == Modes::GPUFFT;
+    }
+
+    /// Modes::GPUFFT (B-105): the plan and the half spectrum, made once.
+    void InitializeFft();
+
+    /// Modes::GPUFFT: R2C into the half spectrum, the Hartley pass back into
+    /// `deviceData`, and the Bracewell pass if `separable`.
+    void FftOnDevice(T* deviceData, bool separable);
+
+    /// The host-pointer version: staging upload, FftOnDevice, download.
+    void FftOnHost(T* hostData, bool separable);
 
     /// Modes::GPUFactored (R-4): every present axis by the factored kernel,
     /// then, unless `separable`, the Bracewell correction -- all in place on
@@ -557,6 +577,27 @@ private:
     struct Impl;
     std::unique_ptr<Impl> _impl;
 };
+
+/**
+ * @brief Of Modes::GPUFactored and Modes::GPUFFT, the one that transforms a
+ *        volume of this extent faster on this device, measured (B-105).
+ *
+ * Neither wins everywhere. On an RTX 3060 Ti the factored kernels beat cuFFT
+ * plus the Hartley pass on 128^3-512^3 volumes, while cuFFT is faster in 2D,
+ * on small volumes and on axes of 1024; on another card the boundary moves.
+ * So this builds both, times a forward transform of a scratch volume with
+ * each (best of three after a warm-up) and returns the faster. A mode that
+ * cannot take the extent -- GPUFactored beyond 2048 or off powers of two,
+ * GPUFFT when its half spectrum does not fit next to the volume -- loses by
+ * default. Costs a few transforms and, briefly, the memory of both; call it
+ * once per extent and keep the answer.
+ *
+ * @throws std::runtime_error In a build without CUDA, or when the scratch
+ *         volume itself does not fit.
+ * @throws std::invalid_argument When neither mode can take the extent.
+ */
+template <typename T>
+Modes FastestGpuMode(size_t width, size_t height, size_t depth);
 } // namespace RapiDHT
 
 #endif // RAPIDHT_TRANSFORM_H
