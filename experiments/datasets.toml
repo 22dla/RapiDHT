@@ -1,0 +1,120 @@
+# The data sets the experiments of this repository and of hno-porous read (B-603).
+#
+#   python3 tools/fetch_data.py list                 # what is there, what is missing
+#   python3 tools/fetch_data.py fetch imperial2015   # download what has a URL, explain the rest
+#   python3 tools/fetch_data.py verify korneev       # SHA-256 of every file present
+#
+# Files live under $RAPIDHT_DATA (default ~/data), in the data set's `dir`. Every file
+# has its size and SHA-256, taken from the author's copies on 2026-11-30, so a copy
+# obtained anywhere can be checked against the one the published figures came from.
+#
+# access:
+#   "url"      every file has a `url`; fetch downloads and checks it;
+#   "manual"   the source has no stable direct links for scripts (the Imperial site
+#              refuses automated clients): fetch prints where to get the files and
+#              where to put them, and checks what is there. A file given a `url`
+#              here is downloaded like any other;
+#   "derived"  made from data that is not openly published: each file has the
+#              `recipe` that makes it from the source, and the checksum of the result.
+
+[imperial2015]
+title = "Micro-CT images of sandstone and carbonate rocks (Imperial College London, 2015)"
+page = "https://www.imperial.ac.uk/earth-science/research/research-groups/pore-scale-modelling/micro-ct-images-and-networks/"
+access = "manual"
+dir = "imperial2015"
+note = """Segmented images, 1000^3 voxels each, a MetaImage header (.mhd) and gzipped data \
+(.raw.gz). Voxel sizes in the names: Bentheimer 3.0035 um (image from iRock \
+Technologies), Doddington 2.6929, Estaillades 3.31136, Ketton 3.00006 um. Download \
+them from the page in a browser, keep the names, and cite what the page asks for. \
+The headers of Bentheimer, Doddington and Estaillades carry the DNS permeability results \
+appended (24 KB); Ketton's has none (317 bytes) -- so it is in the copies of 2018."""
+used_by = ["hno-porous: real rocks for R-1 (scripts/prepare_rocks.py; data/rocks/ there)"]
+
+[[imperial2015.files]]
+path = "Bentheimer_1000c_3p0035um/Bentheimer_1000c_3p0035um.mhd"
+bytes = 24098
+sha256 = "a0d52d83bf909332f054590544bab784a3ebfa839e83bf11a80e1858f1e63e31"
+
+[[imperial2015.files]]
+path = "Bentheimer_1000c_3p0035um/Bentheimer_1000c_3p0035um.raw.gz"
+bytes = 22181363
+sha256 = "ee008c5c6a51997386288ad2d8915260b3c33b8c12213c331c844a24c5f7db2a"
+
+[[imperial2015.files]]
+path = "Doddington_1000c_2p6929um/Doddington_1000c_2p6929um.mhd"
+bytes = 23878
+sha256 = "159a8cfb3dc097ffb9aee2678e4f0fc5013a6ad4721ffa84c59befc154a14ff1"
+
+[[imperial2015.files]]
+path = "Doddington_1000c_2p6929um/Doddington_1000c_2p6929um.raw.gz"
+bytes = 20731434
+sha256 = "bda5bd0efaf2bfa2713bfcd689195ae2a9a7fc4a034c5f3a088c63bd9f488e00"
+
+[[imperial2015.files]]
+path = "Estaillades_1000c_3p31136um/Estaillades_1000c_3p31136um.mhd"
+bytes = 24227
+sha256 = "6313234b4e4474513813e8602e32e352e873d555a22763e22a0be8824f7877b9"
+
+[[imperial2015.files]]
+path = "Estaillades_1000c_3p31136um/Estaillades_1000c_3p31136um.raw.gz"
+bytes = 20813524
+sha256 = "1667db37e6c020cc01ff0c2e140a80c04151028703e0c4a3bc6cecdb5dd3faf5"
+
+[[imperial2015.files]]
+path = "Ketton_1000c_3p00006um/Ketton_1000c_3p00006um.mhd"
+bytes = 317
+sha256 = "7b1ca01a9bb7d2f968c4dac446fc931c1c311704c263045ece4ed5459e9c065a"
+
+[[imperial2015.files]]
+path = "Ketton_1000c_3p00006um/Ketton_1000c_3p00006um.raw.gz"
+bytes = 14924584
+sha256 = "9ff5f0f6a9cbf7a31152aa7d857c207b3da614e48908d5fccb88fed71f5c43ad"
+
+[korneev]
+title = "Hanford 300 Area sediment columns C6197A and C6203A, X-ray CT (Korneev et al. 2018)"
+page = "https://doi.org/10.1002/2018WR022886"
+access = "derived"
+dir = "korneev"
+note = """The source: 1000 (C6197A) and 1003 (C6203A) TIFF slices of 1024 x 1024, uint16, \
+93.3 um in the slice and 250 um between slices, from J. Zachara and T. Scheibe (PNNL) \
+through the paper's authors; not found in an open repository (searched 2026-11-30). \
+The files below are cut from them by tools/r5_tiff_to_raw.py, which writes a .json \
+beside each .raw with the crop and the same SHA-256. {src} in a recipe is the folder \
+holding the C6197A/ and C6203A/ slice folders."""
+used_by = ["R-5 accuracy on real tomograms (scripts/r5_measure.sh with R5_ACC=1; R5_KORNEEV points here)"]
+
+[[korneev.files]]
+path = "C6197A_center512.raw"
+bytes = 268435456
+sha256 = "66678e5dc0c36b54142a55c9d3d06e622b643aac32cf3fe7a2187e6e3102fe90"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6197A {out} --crop 256 256 244 512 512 512"
+
+[[korneev.files]]
+path = "C6203A_center512.raw"
+bytes = 268435456
+sha256 = "286529b417734947b5573a2a9fbe0a2c8ffc16723045f39ddbff505b69500939"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6203A {out} --crop 256 256 244 512 512 512"
+
+[[korneev.files]]
+path = "C6197A_full1024x512.raw"
+bytes = 1073741824
+sha256 = "184f9223d77140f56a74b813a8285039ecb984e165743a08c040bb9a97ff2f57"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6197A {out} --crop 0 0 244 1024 1024 512"
+
+[[korneev.files]]
+path = "C6203A_full1024x512.raw"
+bytes = 1073741824
+sha256 = "ab7382bc4377636a82779bfa059668fdf25076a0ff048b15d0e5444d0b9a5e79"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6203A {out} --crop 0 0 244 1024 1024 512"
+
+[[korneev.files]]
+path = "C6197A_1024x1024xall.raw"
+bytes = 2097152000
+sha256 = "7fcace4f00eec5cd0358c36167ccc83aafc9714ade1bd6e1e91391901b0037a3"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6197A {out}"
+
+[[korneev.files]]
+path = "C6203A_1024x1024xall.raw"
+bytes = 2103443456
+sha256 = "893496c33df67113a98ef707a5f5e3b101df379b28e7299082ad44d0aa2f87c6"
+recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6203A {out}"

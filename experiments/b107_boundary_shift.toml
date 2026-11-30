@@ -1,0 +1,21 @@
+# B-107: how filtering before thresholding moves boundaries and induces anisotropy, on a
+# Boolean model scanned with slices 2.7 pixels thick. skimage adds the NLM rows.
+#   python3 tools/run_experiment.py experiments/b107_boundary_shift.toml
+# The result of 2026-11-28 is in the script's docstring and in docs/BACKLOG.md (B-107);
+# the control with cubic voxels is the same with dz = 1:
+#   python3 tools/run_experiment.py experiments/b107_boundary_shift.toml --set dz=1
+
+[experiment]
+script = "tools/b107_boundary_shift.py"
+backlog = ["B-107", "B-401"]
+needs = ["rapidht", "skimage"]
+
+[args]
+reps = 3
+seed = 7
+dz = 2.7
+radius = 5.0
+phi = 0.6
+psf = 1.0
+noise = 0.15
+sigma = 1.5

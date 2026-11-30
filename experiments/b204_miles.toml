@@ -1,0 +1,13 @@
+# B-204 / B-206: Minkowski functionals of a Boolean model of balls against Miles' formulas,
+# and the digital Euler characteristic against the exact one from the Cech nerve.
+#   python3 tools/run_experiment.py experiments/b204_miles.toml
+# The result of 2026-11-28 is in the script's docstring and in docs/BACKLOG.md (B-204).
+
+[experiment]
+script = "tools/b204_miles.py"
+backlog = ["B-204", "B-206"]
+needs = ["rapidht"]
+
+[args]
+reps = 8
+seed = 1

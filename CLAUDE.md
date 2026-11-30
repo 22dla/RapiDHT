@@ -6,6 +6,7 @@
 - Что делать: `docs/BACKLOG.md` — задачи с ID (B-xxx, R-x), приоритетами, машиной (💻/🖥) и критериями «готово, когда». Перед работой найди задачу там, после — обнови её статус и добавь строку в «Журнал».
 - Архитектура (классы, файлы, связи): `docs/architecture.uxf` — UMLet. Меняешь структуру (новый класс, файл, бэкенд) — обнови диаграмму.
 - Цифры производительности и их методика: `docs/benchmarks.md`. Новые замеры — с указанием машины, точности и числа потоков.
+- Эксперименты со случайностью — через конфиги `experiments/*.toml` и `tools/run_experiment.py` (вывод и паспорт в `experiments/results/`); данные — `experiments/datasets.toml`, `tools/fetch_data.py` (`list`/`verify`/`fetch`, корень `$RAPIDHT_DATA`, по умолчанию `~/data`). Новый эксперимент — новый конфиг с сидом.
 - Результаты прогонов `bench_transform` — JSON в `benchmarks/results/<дата>_<машина>.json` (флаг `--benchmark_out`, команда — в конце `docs/benchmarks.md`). Нужны свежие цифры — сначала читать оттуда, не просить вывод консоли.
 - Главный исследовательский трек — R-1 (3D Hartley Neural Operator для течения в пористой среде).
 - R-4 (факторизованный DHT на GPU против cuFFT) ведётся по `docs/R4_PLAN.md`: шаги по порядку, один шаг — один коммит; замер только через `bash scripts/r4_measure.sh <метка>`, вердикт — `python3 tools/r4_compare.py`.
@@ -40,7 +41,7 @@ cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset w
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
-pip install ".[test]" && pytest          # 89 тестов: 58 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
+pip install ".[test]" && pytest          # 95 тестов: 64 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
 RAPIDHT_CUDA=1 pip install ".[test]"     # с GPU-путём для torch/CuPy на устройстве (своя папка build-python/cuda-*)
 # в окружении hno-porous (там torch с CUDA): RAPIDHT_CUDA=1 uv pip install --python .venv/bin/python ~/projects/RapiDHT
 ```
