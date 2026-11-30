@@ -21,16 +21,24 @@ python3 tools/fetch_data.py verify imperial2015 --path ~/projects/hno-porous/dat
 
 | Config | Script | Seed | What it shows | Time (desktop) |
 | --- | --- | ---: | --- | ---: |
-| `b204_miles.toml` | `tools/b204_miles.py` | 1 | Minkowski functionals of a Boolean model against Miles; digital χ against the exact χ of the nerve (B-204, B-206) | see `results/` |
+| `b204_miles.toml` | `tools/b204_miles.py` | 1 | Minkowski functionals of a Boolean model against Miles; digital χ against the exact χ of the nerve (B-204, B-206) | 174 s |
 | `b107_boundary_shift.toml` | `tools/b107_boundary_shift.py` | 7 | How filtering before thresholding moves boundaries and induces anisotropy on thick slices (B-107) | 61 s |
 
 The `.meta.json` beside an output records the command and the effective arguments, the
 git commit and whether tracked files had uncommitted changes, the script's SHA-256,
 Python and module versions, whether rapidht saw a GPU, the host, the start time, the
 duration, the exit code and the output's SHA-256. Two runs of the same config on the same
-machine give the same output byte for byte (checked for B-107 on 2026-11-30); the figures
-in the scripts' docstrings and in `docs/BACKLOG.md` are reproduced by the runs in
-`results/`.
+machine give the same output byte for byte (checked for both on 2026-11-30).
+
+The first recorded runs, `results/2026-11-30_*` (commits 5f73e1a and 8cc0218):
+
+- B-107 reproduces the table in its docstring (2026-11-28) to the last printed digit.
+- B-204 has no recorded earlier output to compare with -- the reason for this folder.
+  The ranges in `docs/BACKLOG.md` hold for chi with all three adjacencies and for S
+  (1.29-1.61 against "1.30-1.55" written), but not for V everywhere: at R = 4,
+  phi = 0.05 the run gives V / Miles = 0.891 +- 0.036, three standard errors low, where
+  the backlog says "within 1-2 standard errors at every R and phi". Fifty balls in a
+  64^3 box; whether more realisations close it is open.
 
 Randomness elsewhere is fixed too: the C++ tests and benchmarks use formulas
 (`MakeSignal`) or seeded `std::mt19937`, `tools/r4_factored_emu.py` a seeded generator,
