@@ -11,6 +11,8 @@
  * of the definition, and against analytically known signal/spectrum pairs.
  */
 
+#include <rapidht/convolution.h>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -780,51 +782,12 @@ TEST(Correctness, IntegerOverloadsRejectNullData)
 // Argument validation
 // ---------------------------------------------------------------------------
 
-TEST(Correctness, RejectsNonPowerOfTwoLength)
+TEST(Correctness, RfftRejectsNonPowerOfTwoLength)
 {
-    HartleyTransform<double> ht(12, 0, 0, Modes::CPU);
+    // Modes::RFFT keeps the radix-2 restriction; Modes::CPU takes any length (B-005).
+    HartleyTransform<double> ht(12, 0, 0, Modes::RFFT);
     std::vector<double> data(12, 1.0);
     EXPECT_THROW(ht.ForwardTransform(data.data()), std::invalid_argument);
-}
-
-// B-007: in 2D and 3D the 1D passes run inside an OpenMP parallel region, and
-// an exception escaping one aborts the process through std::terminate. The
-// extents must therefore be checked before any pass starts, which also leaves
-// the caller's data untouched. Each axis is tried in turn, because the passes
-// run in a fixed order and only the first one reached would have thrown.
-TEST(Correctness, RejectsNonPowerOfTwoExtentIn2DAnd3DWithoutTouchingData)
-{
-    struct Case {
-        size_t width, height, depth;
-    };
-    const Case cases[] = {
-        // 2D: each axis
-        { 12, 8, 0 },
-        { 8, 12, 0 },
-        // 3D: each axis
-        { 12, 8, 8 },
-        { 8, 12, 8 },
-        { 8, 8, 12 },
-    };
-    for (const auto& c : cases) {
-        SCOPED_TRACE(std::to_string(c.width) + "x" + std::to_string(c.height) + "x" + std::to_string(c.depth));
-        const size_t total = c.width * c.height * (c.depth == 0 ? 1 : c.depth);
-        const auto input = MakeSignal(total);
-
-        HartleyTransform<double> ht(c.width, c.height, c.depth, Modes::CPU);
-
-        auto data = input;
-        EXPECT_THROW(ht.ForwardTransform(data.data()), std::invalid_argument);
-        EXPECT_EQ(data, input);
-
-        data = input;
-        EXPECT_THROW(ht.InverseTransform(data.data()), std::invalid_argument);
-        EXPECT_EQ(data, input);
-
-        data = input;
-        EXPECT_THROW(ht.ForwardSeparable(data.data()), std::invalid_argument);
-        EXPECT_EQ(data, input);
-    }
 }
 
 // Powers of two must be accepted right up to the boundary cases, where the
@@ -1023,5 +986,92 @@ TEST(Correctness, FastestGpuModePicksAModeThatCanTransform_GPU)
         const Modes mode = FastestGpuMode<float>(e[0], e[1], e[2]);
         EXPECT_TRUE(mode == Modes::GPUFactored || mode == Modes::GPUFFT);
         EXPECT_NO_THROW(HartleyTransform<float>(e[0], e[1], e[2], mode));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// B-005: Modes::CPU on extents that are not powers of two -- Bluestein's
+// algorithm on those axes, the butterflies on the others -- against the
+// O(N^2) definitions.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+template <typename T>
+void ExpectCpuMatchesDefinition(size_t width, size_t height, size_t depth, double tolerance)
+{
+    SCOPED_TRACE(std::to_string(width) + " x " + std::to_string(height) + " x " + std::to_string(depth));
+    const Dims dims = Dims::Of(width, height, depth);
+    const auto signal = MakeSignal(dims.Total());
+    auto asDouble = [](const std::vector<T>& v) { return std::vector<double>(v.begin(), v.end()); };
+    HartleyTransform<T> ht(width, height, depth, Modes::CPU);
+
+    std::vector<T> data(signal.begin(), signal.end());
+    ht.ForwardTransform(data.data());
+    ExpectClose(asDouble(data), ReferenceDht(signal, dims), tolerance);
+    ht.InverseTransform(data.data());
+    ExpectClose(asDouble(data), signal, tolerance);
+    data.assign(signal.begin(), signal.end());
+    ht.ForwardSeparable(data.data());
+    ExpectClose(asDouble(data), ReferenceSeparable(signal, dims), tolerance);
+}
+
+} // namespace
+
+TEST(Correctness, CpuTakesAnyLengthIn1D)
+{
+    // Every length to 40 (primes, odd, even), and some longer ones.
+    for (size_t n = 1; n <= 40; ++n) {
+        ExpectCpuMatchesDefinition<double>(n, 0, 0, 1e-12);
+        ExpectCpuMatchesDefinition<float>(n, 0, 0, 2e-6);
+    }
+    for (const size_t n : { size_t { 97 }, size_t { 360 }, size_t { 1000 }, size_t { 1023 }, size_t { 3001 } }) {
+        ExpectCpuMatchesDefinition<double>(n, 0, 0, 1e-12);
+        ExpectCpuMatchesDefinition<float>(n, 0, 0, 1e-5);
+    }
+}
+
+TEST(Correctness, CpuTakesAnyExtentIn2DAnd3D)
+{
+    const size_t extents[][3] = {
+        { 12, 8, 0 },
+        { 8, 12, 0 },
+        { 7, 1, 0 },
+        { 10, 6, 0 }, // 2D: each axis, height 1
+        { 48, 5, 0 }, // 48 lines along y: one block of 32 and one of 16
+        { 12, 8, 8 },
+        { 8, 12, 8 },
+        { 8, 8, 12 }, // 3D: each axis
+        { 3, 5, 7 },
+        { 10, 6, 9 },
+        { 40, 3, 2 },
+        { 1, 3, 2 },
+    };
+    for (const auto& e : extents) {
+        ExpectCpuMatchesDefinition<double>(e[0], e[1], e[2], 1e-12);
+        ExpectCpuMatchesDefinition<float>(e[0], e[1], e[2], 2e-6);
+    }
+}
+
+TEST(Correctness, CpuConvolutionsTakeAnyExtent)
+{
+    const Dims dims = Dims::Of(12, 10, 6);
+    const auto f = MakeSignal(dims.Total());
+    for (const bool even : { false, true }) {
+        SCOPED_TRACE(even ? "even kernel" : "any kernel");
+        const auto g = MakeConvolutionKernel(dims, even);
+        const auto expected = ReferenceCircularConvolution(f, g, dims);
+        std::vector<double> data = f;
+        CircularConvolution<double> conv(12, 10, 6, Modes::CPU);
+        conv.SetKernel(g.data());
+        conv.Apply(data.data());
+        ExpectClose(data, expected, 1e-12);
+        if (even) {
+            data = f;
+            EvenKernelConvolution<double> evenConv(12, 10, 6, Modes::CPU);
+            evenConv.SetKernel(g.data());
+            evenConv.Apply(data.data());
+            ExpectClose(data, expected, 1e-12);
+        }
     }
 }

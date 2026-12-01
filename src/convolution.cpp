@@ -26,18 +26,6 @@ size_t Mirror(size_t i, size_t n) { return i == 0 ? 0 : n - i; }
 
 size_t Extent(size_t n) { return n == 0 ? size_t { 1 } : n; }
 
-/// The 2D/3D transforms would reject such extents only inside an OpenMP region,
-/// which terminates the process instead of throwing; check up front.
-void CheckPowersOfTwo(size_t width, size_t height, size_t depth, const char* caller)
-{
-    for (size_t n : { width, height, depth }) {
-        if (n != 0 && !internal::IsPowerOfTwo(n)) {
-            throw std::invalid_argument(std::string(caller) + ": every extent must be a power of two, got "
-                                        + std::to_string(n) + ".");
-        }
-    }
-}
-
 /// The convolutions run on the CPU or on the device through the factored
 /// transform; the matrix and FFT modes have no device convolution.
 void CheckConvolutionMode(Modes mode, const char* caller)
@@ -136,7 +124,6 @@ EvenKernelConvolution<T>::EvenKernelConvolution(size_t width, size_t height, siz
     _transform(width, height, depth, mode)
 {
     CheckConvolutionMode(mode, "EvenKernelConvolution");
-    CheckPowersOfTwo(width, height, depth, "EvenKernelConvolution");
 }
 
 template <typename T>
@@ -212,7 +199,6 @@ EvenKernelBank<T>::EvenKernelBank(size_t width, size_t height, size_t depth, Mod
     _transform(width, height, depth, mode)
 {
     CheckConvolutionMode(mode, "EvenKernelBank");
-    CheckPowersOfTwo(width, height, depth, "EvenKernelBank");
 }
 
 template <typename T>
@@ -286,7 +272,6 @@ CircularConvolution<T>::CircularConvolution(size_t width, size_t height, size_t 
     _transform(width, height, depth, mode)
 {
     CheckConvolutionMode(mode, "CircularConvolution");
-    CheckPowersOfTwo(width, height, depth, "CircularConvolution");
 }
 
 template <typename T>

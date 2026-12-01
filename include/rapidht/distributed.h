@@ -36,7 +36,7 @@ namespace RapiDHT {
  * and a second all-to-all brings the spectrum back into the same slabs. The
  * result is what HartleyTransform computes for the whole volume, in place and
  * distributed as the input was; the conventions are its own (forward
- * unnormalised, inverse 1/N with N the global count, extents powers of two).
+ * unnormalised, inverse 1/N with N the global count).
  *
  * Every call is collective: all processes of the communicator make it, in the
  * same order. The object duplicates the communicator, so its messages never
@@ -60,9 +60,9 @@ template <typename T>
 class DistributedHartleyTransform {
 public:
     /**
-     * @param width, height, depth The global extent, every one a power of two.
+     * @param width, height, depth The global extent, any positive one (B-005).
      * @param comm The processes that share the volume; duplicated.
-     * @throws std::invalid_argument For an extent that is zero or not a power of two.
+     * @throws std::invalid_argument For an extent that is zero.
      * @throws std::runtime_error If MPI is not initialised.
      */
     DistributedHartleyTransform(size_t width, size_t height, size_t depth, MPI_Comm comm = MPI_COMM_WORLD);

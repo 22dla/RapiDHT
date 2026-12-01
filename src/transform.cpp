@@ -7,6 +7,7 @@
 #include <rapidht/transform.h>
 #include <rapidht/utilities.h>
 
+#include "internal/bluestein.h"
 #include "internal/impl.h"
 #include "internal/integer_convert.h"
 #include "internal/integer_offset.h"
@@ -64,6 +65,11 @@ HartleyTransform<T>::HartleyTransform(size_t width, size_t height, size_t depth,
     // Preparation to 1D transforms
     if (_mode == Modes::CPU || _mode == Modes::RFFT) {
         for (size_t i = 0; i < _bitReversedIndices.size(); ++i) {
+            if (_mode == Modes::CPU && _dims[i] != 0 && !internal::IsPowerOfTwo(_dims[i])) {
+                // B-005: Bluestein instead of the butterflies on this axis.
+                _bluestein[i] = std::make_shared<const internal::BluesteinPlan<T>>(_dims[i]);
+                continue;
+            }
             _bitReversedIndices[i].resize(_dims[i]);
             BitReverse(_bitReversedIndices[i]);
             BuildTwiddleTable(static_cast<Direction>(i));

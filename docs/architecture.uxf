@@ -804,4 +804,23 @@ SlabLayout: z slabs ZStart/ZCount(r); Rows(r) — mirror pairs {y, H−y}
 bg=#FFFFFF</panel_attributes>
     <additional_attributes/>
   </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates>
+      <x>1400</x>
+      <y>1230</y>
+      <w>400</w>
+      <h>130</h>
+    </coordinates>
+    <panel_attributes>*internal::BluesteinPlan&lt;T&gt;*
+«bluestein.h — CPU axes of any length; B-005»
+--
+chirp w(t) = e^(−iπt²/n); FFT_M of conj(w), M = 2^k ≥ 2n − 1
+--
++Lanes(buffer, lanes, scratch)  — DHT of a batch of lines
++ScratchSize(lanes)
+held by HartleyTransform::_bluestein[axis] (shared_ptr)
+bg=#FFFFFF</panel_attributes>
+    <additional_attributes/>
+  </element>
 </diagram>

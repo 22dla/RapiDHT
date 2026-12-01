@@ -45,8 +45,7 @@ Conventions (see include/rapidht/minkowski.h for the derivations):
 - Functionals in voxel units, Steiner normalisation: volume, surface, mean curvature
   (integral of (1/r1 + 1/r2)/2), Euler characteristic. Surface and mean curvature of a
   digitised smooth surface come out about 3/2 of the smooth values.
-- Volumes are periodic unless stated otherwise; the field and window routines need every
-  extent to be a power of two.
+- Volumes are periodic unless stated otherwise; any extents (B-005).
 - Densities and fields are voxel-centred by default, so they commute with np.flip,
   transpositions and the central inversion applied to the volume.
 """
@@ -346,7 +345,7 @@ def _operand(a, dtype: np.dtype, inplace: bool, shape: tuple[int, ...], what: st
 
 
 class HartleyTransform:
-    """The true multidimensional DHT of 1D, 2D or 3D arrays of one shape (powers of two).
+    """The true multidimensional DHT of 1D, 2D or 3D arrays of one shape (any extents).
 
     H(k) = sum_x a(x) cas(2 pi k.x / n), cas = cos + sin; unnormalised, the inverse applies
     1/N. `separable` is the 1D transform along every axis in turn, without the Bracewell
@@ -407,7 +406,7 @@ def _one_shot(a, dtype) -> HartleyTransform:
 def dht(a, dtype=None):
     """The true multidimensional DHT of a (1D, 2D or 3D), unnormalised.
 
-    Powers of two on the CPU; any extents on the GPU.
+    Any extents (on the GPU through cuFFT where they are not powers of two).
     """
     return _one_shot(a, dtype).forward(a)
 
@@ -423,7 +422,8 @@ def separable_dht(a, dtype=None):
 
 
 class CircularConvolution:
-    """Periodic convolution of arrays of one shape (powers of two) with a fixed kernel.
+    """Periodic convolution of arrays of one shape with a fixed kernel (any extents on the CPU,
+    powers of two on the GPU).
 
     The kernel has the array's shape, in the wrapped layout: its centre at index 0 (see
     wrap_kernel). A kernel even along every axis takes the separable transform and a plain
@@ -556,7 +556,7 @@ class SurfaceNormalTensor:
 
     From the gradient of the body smoothed by a Gaussian of `sigma` (unit of `spacing`):
     exact on flat interfaces, low by about (sigma / R)^2 on a sphere of radius R; sigma
-    of 1 to 1.5 voxels is the sensible range. Periodic; the shape must be powers of two.
+    of 1 to 1.5 voxels is the sensible range. Periodic; any shape.
     Calling it gives the 3 x 3 tensor in numpy axis order (its trace is the surface area,
     S/3 times the identity if isotropic; karambola's W1^{0,2} is a third of it);
     `densities` gives (3, 3, *shape), each voxel's share of the integral.

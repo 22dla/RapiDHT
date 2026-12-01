@@ -148,8 +148,7 @@ def test_any_nonzero_is_foreground():
 def test_errors_are_python_exceptions():
     with pytest.raises(ValueError):
         rapidht.minkowski_functionals(np.zeros((8, 8), bool))
-    with pytest.raises(ValueError):
-        rapidht.MinkowskiFields((12, 16, 16), (2.0,))  # not a power of two
+    assert rapidht.MinkowskiFields((12, 10, 6), (2.0,))(np.ones((12, 10, 6), bool)).shape == (4, 1, 12, 10, 6)
     with pytest.raises(ValueError):
         rapidht.MinkowskiFields((16, 16, 16), (8.0,))  # ball does not fit
     with pytest.raises(ValueError):

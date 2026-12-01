@@ -66,8 +66,8 @@ using SlabExchange = std::function<void(const T* send, const std::vector<size_t>
 template <typename T>
 class SlabTransform {
 public:
-    /// @throws std::invalid_argument Unless every extent is a positive power
-    ///         of two and 0 <= rank < size.
+    /// @throws std::invalid_argument Unless every extent is positive and
+    ///         0 <= rank < size. Any extents: the CPU passes take them (B-005).
     SlabTransform(size_t width, size_t height, size_t depth, int rank, int size);
 
     /// Transforms the slab in place: ZCount(rank) planes of width x height.

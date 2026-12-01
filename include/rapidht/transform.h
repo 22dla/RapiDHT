@@ -59,7 +59,9 @@ enum class Modes { CPU, ///< OpenMP, fast Hartley transform.
  * Conventions, all deliberate:
  *  - the forward transform is unnormalised; InverseTransform applies the 1/N;
  *  - storage is row-major, index = i + Width*(j + Height*k);
- *  - every extent must be a power of two;
+ *  - extents: any on Modes::CPU (radix-2 butterflies for powers of two,
+ *    Bluestein's chirp-z for other lengths, B-005) and Modes::GPUFFT; powers
+ *    of two on Modes::GPUFactored and Modes::RFFT;
  *  - a 1D transform is (W, 0, 0) and a 2D one is (W, H, 0).
  *
  * The object owns whatever the backend needs -- bit-reversal tables and
@@ -73,6 +75,8 @@ namespace internal {
 struct DeviceAccess; // R-5: the internal entry points benchmarks and tests reach (src/internal)
 template <typename>
 class SlabTransform; // B-002: the distributed transform's passes along one axis
+template <typename>
+class BluesteinPlan; // B-005: CPU lines whose length is not a power of two
 } // namespace internal
 
 template <typename T>
@@ -85,7 +89,8 @@ public:
      *
      * All the per-extent setup happens here rather than per call.
      *
-     * @param width Extent along the fastest axis; must be a power of two.
+     * @param width Extent along the fastest axis (a power of two on
+     *        Modes::GPUFactored and Modes::RFFT; any on the others).
      * @param height Extent along the middle axis, or 0 for a 1D transform.
      * @param depth Extent along the slowest axis, or 0 for 1D and 2D.
      * @param mode Backend to use.
@@ -507,17 +512,13 @@ private:
      */
     void FDHTLanes(T* buffer, size_t lanes, Direction direction) const;
 
-    /**
-     * @brief Throws std::invalid_argument unless every non-zero extent is a
-     *        power of two, as the CPU butterflies require.
-     *
-     * Series1D runs FDHT1D inside an OpenMP parallel region, where an escaping
-     * exception ends in std::terminate instead of reaching the caller. Checking
-     * all axes here, before the first pass, turns that into an ordinary error
-     * and leaves the caller's data untouched.
-     * @param caller Name of the public entry point, for the message.
-     */
-    void RequirePowerOfTwoExtents(const char* caller) const;
+    /// B-005: the same for an axis whose length is not a power of two, by
+    /// Bluestein's algorithm; `scratch` holds ScratchSize(lanes) values.
+    void BluesteinLanes(T* buffer, size_t lanes, Direction direction, T* scratch) const;
+
+    /// Elements of scratch BluesteinLanes needs for `lanes` lines, 0 on a
+    /// power-of-two axis.
+    size_t BluesteinScratch(Direction direction, size_t lanes) const;
 
     /**
      * @brief Computes bit-reversed indices for FFT.
@@ -545,6 +546,11 @@ private:
 
     std::array<size_t, static_cast<size_t>(Direction::Count)> _dims {};
     std::array<std::vector<size_t>, static_cast<size_t>(Direction::Count)> _bitReversedIndices;
+
+    /// B-005, Modes::CPU: a plan per axis whose length is not a power of two
+    /// (null otherwise). shared_ptr: the plan is immutable, and a moved-from or
+    /// copied-in object needs no complete type here.
+    std::array<std::shared_ptr<const internal::BluesteinPlan<T>>, static_cast<size_t>(Direction::Count)> _bluestein;
 
     Modes _mode = Modes::CPU;
 

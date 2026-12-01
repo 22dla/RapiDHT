@@ -110,9 +110,9 @@ TEST(Mpi, WorksOnASubCommunicator)
     MPI_Comm_free(&half);
 }
 
-TEST(Mpi, RejectsExtentsThatAreNotPowersOfTwoOnEveryRank)
+TEST(Mpi, TakesAnyExtentAndRejectsAMissingAxisOnEveryRank)
 {
-    EXPECT_THROW(DistributedHartleyTransform<float>(12, 8, 8), std::invalid_argument);
+    ExpectMatchesSingleProcess<double>(12, 6, 10, MPI_COMM_WORLD, 1e-12); // B-005
     EXPECT_THROW(DistributedHartleyTransform<float>(8, 8, 0), std::invalid_argument);
 }
 

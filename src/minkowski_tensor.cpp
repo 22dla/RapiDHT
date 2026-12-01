@@ -61,7 +61,8 @@ SurfaceNormalTensor<T>::SurfaceNormalTensor(
     _dy(width, height, depth, mode),
     _dz(width, height, depth, mode)
 {
-    // CircularConvolution has checked the mode and the powers of two.
+    // CircularConvolution has checked the mode (and the factored transform the
+    // powers of two it needs); on the CPU any extent works (B-005).
     if (width < 2 || height < 2 || depth < 2) {
         throw std::invalid_argument("SurfaceNormalTensor: the volume must be 3D, every extent at least 2.");
     }

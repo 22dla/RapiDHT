@@ -7,6 +7,7 @@
 #include <rapidht/transform.h>
 #include <rapidht/utilities.h>
 
+#include "internal/bluestein.h"
 #include "internal/support.h"
 
 #include <omp.h>
@@ -77,20 +78,6 @@ void HartleyTransform<T>::BuildTwiddleTable(Direction direction)
 }
 
 template <typename T>
-void HartleyTransform<T>::RequirePowerOfTwoExtents(const char* caller) const
-{
-    static const char* const kAxisNames[] = { "width", "height", "depth" };
-    for (size_t axis = 0; axis < _dims.size(); ++axis) {
-        // Zero means "this axis is absent" (1D or 2D), not a length.
-        if (_dims[axis] != 0 && !IsPowerOfTwo(_dims[axis])) {
-            throw std::invalid_argument(std::string(caller) + ": " + kAxisNames[axis]
-                                        + " must be a power of two for Modes::CPU, got "
-                                        + std::to_string(_dims[axis]) + ".");
-        }
-    }
-}
-
-template <typename T>
 void HartleyTransform<T>::Series1D(T* data, Direction direction)
 {
     PROFILE_FUNCTION();
@@ -98,10 +85,6 @@ void HartleyTransform<T>::Series1D(T* data, Direction direction)
     if (data == nullptr) {
         throw std::invalid_argument("The pointer to image is null.");
     }
-    // Last line of defence for any future caller: an exception thrown inside
-    // the parallel region below would terminate the process.
-    RequirePowerOfTwoExtents("Series1D");
-
     // No RFFT branch on purpose: the constructor rejects Modes::RFFT for
     // anything but 1D, and Series1D is only ever reached from 2D and 3D.
     if (_mode != Modes::CPU) {
@@ -145,12 +128,13 @@ void HartleyTransform<T>::Series1D(T* data, Direction direction)
     }
 
     // 32 lanes measured best against 8, 16 and 64; with n = 512 a float block is 64 KiB --
-    // it stays in L1/L2 for the whole log2(n) stages. Extents are powers of
-    // two, so `lanes` divides laneLength exactly.
+    // it stays in L1/L2 for the whole log2(n) stages. Since B-005 the lane axis
+    // need not be a power of two: the last block of a row may be narrower.
     constexpr size_t kMaxLanes = 32;
     const size_t n = Length(direction);
     const size_t lanes = (laneLength < kMaxLanes ? laneLength : kMaxLanes);
-    const size_t blocksPerOther = laneLength / lanes;
+    const size_t blocksPerOther = (laneLength + lanes - 1) / lanes;
+    const size_t scratchSize = BluesteinScratch(direction, lanes);
 
     // Signed for OpenMP 2.0 (MSVC).
     const int blockCount = static_cast<int>(blocksPerOther * otherLength);
@@ -158,31 +142,50 @@ void HartleyTransform<T>::Series1D(T* data, Direction direction)
     {
         // One buffer per thread for the whole call, not one per line.
         std::vector<T> buffer(n * lanes);
+        std::vector<T> scratch(scratchSize);
 #pragma omp for
         for (int p = 0; p < blockCount; ++p) {
             const size_t other = static_cast<size_t>(p) / blocksPerOther;
             const size_t firstLane = (static_cast<size_t>(p) % blocksPerOther) * lanes;
+            const size_t width = (laneLength - firstLane < lanes ? laneLength - firstLane : lanes);
             T* base = data + other * otherStride + firstLane * laneStride;
 
             for (size_t idx = 0; idx < n; ++idx) {
                 const T* src = base + idx * axisStride;
-                T* dst = buffer.data() + idx * lanes;
-                for (size_t b = 0; b < lanes; ++b) {
+                T* dst = buffer.data() + idx * width;
+                for (size_t b = 0; b < width; ++b) {
                     dst[b] = src[b * laneStride];
                 }
             }
 
-            FDHTLanes(buffer.data(), lanes, direction);
+            if (scratchSize != 0) {
+                BluesteinLanes(buffer.data(), width, direction, scratch.data());
+            } else {
+                FDHTLanes(buffer.data(), width, direction);
+            }
 
             for (size_t idx = 0; idx < n; ++idx) {
-                const T* src = buffer.data() + idx * lanes;
+                const T* src = buffer.data() + idx * width;
                 T* dst = base + idx * axisStride;
-                for (size_t b = 0; b < lanes; ++b) {
+                for (size_t b = 0; b < width; ++b) {
                     dst[b * laneStride] = src[b];
                 }
             }
         }
     }
+}
+
+template <typename T>
+size_t HartleyTransform<T>::BluesteinScratch(Direction direction, size_t lanes) const
+{
+    const auto& plan = _bluestein[static_cast<size_t>(direction)];
+    return plan ? plan->ScratchSize(lanes) : 0;
+}
+
+template <typename T>
+void HartleyTransform<T>::BluesteinLanes(T* buffer, size_t lanes, Direction direction, T* scratch) const
+{
+    _bluestein[static_cast<size_t>(direction)]->Lanes(buffer, lanes, scratch);
 }
 
 template <typename T>
@@ -348,10 +351,20 @@ void HartleyTransform<T>::FDHT1D(T* data, Direction direction)
 
     const size_t n = Length(direction);
 
-    // No lower-bound check: n is size_t, so "n < 0" was always false.
-    if (!IsPowerOfTwo(n)) {
-        throw std::invalid_argument("FDHT1D: length must be a power of two, got "
-                                    + std::to_string(n) + ".");
+    // B-005: any other length by Bluestein, as one line of a batch.
+    if (const size_t scratchSize = BluesteinScratch(direction, 1); scratchSize != 0) {
+        std::vector<T> line(n), scratch(scratchSize);
+        for (size_t idx = 0; idx < n; ++idx) {
+            line[idx] = data[AxisIndex(idx, 0, 0, direction)];
+        }
+        BluesteinLanes(line.data(), 1, direction, scratch.data());
+        for (size_t idx = 0; idx < n; ++idx) {
+            data[AxisIndex(idx, 0, 0, direction)] = line[idx];
+        }
+        return;
+    }
+    if (!IsPowerOfTwo(n)) { // Modes::RFFT has no plan; it never comes here, RealFFT1D checks
+        throw std::invalid_argument("FDHT1D: length must be a power of two, got " + std::to_string(n) + ".");
     }
 
     // Gather buffer: the line along this axis is strided in memory, and the
@@ -418,7 +431,6 @@ void HartleyTransform<T>::FDHT2D(T* image)
     if (image == nullptr) {
         throw std::invalid_argument("FDHT2D: the pointer to image is null.");
     }
-    RequirePowerOfTwoExtents("ForwardTransform");
 
     Series1D(image, Direction::X);
     Series1D(image, Direction::Y);
@@ -434,7 +446,6 @@ void HartleyTransform<T>::FDHT3D(T* volume)
     if (volume == nullptr) {
         throw std::invalid_argument("FDHT3D: the pointer to volume is null.");
     }
-    RequirePowerOfTwoExtents("ForwardTransform");
 
     // 1D transforms along X, Y, Z dimensions
     Series1D(volume, Direction::Y);
@@ -488,7 +499,6 @@ void HartleyTransform<T>::ForwardSeparable(T* data)
     }
 
     // The constructor rejects Modes::RFFT beyond 1D, so this is Modes::CPU.
-    RequirePowerOfTwoExtents("ForwardSeparable");
     Series1D(data, Direction::Y);
     Series1D(data, Direction::X);
     if (!is2D) {

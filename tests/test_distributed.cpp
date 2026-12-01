@@ -204,6 +204,8 @@ TEST(Distributed, MatchesSingleProcessOnUnequalExtents_Double)
     ExpectMatchesSingleProcess<double>(4, 16, 8, 1e-12);
     ExpectMatchesSingleProcess<double>(8, 2, 16, 1e-12);
     ExpectMatchesSingleProcess<double>(2, 2, 2, 1e-12);
+    ExpectMatchesSingleProcess<double>(12, 6, 10, 1e-12); // B-005: any extents
+    ExpectMatchesSingleProcess<double>(5, 7, 3, 1e-12);
 }
 
 TEST(Distributed, MatchesSingleProcessOnUnequalExtents_Float)
@@ -214,7 +216,6 @@ TEST(Distributed, MatchesSingleProcessOnUnequalExtents_Float)
 
 TEST(Distributed, RejectsBadExtentsAndRanks)
 {
-    EXPECT_THROW(SlabTransform<float>(12, 8, 8, 0, 2), std::invalid_argument);
     EXPECT_THROW(SlabTransform<float>(8, 8, 0, 0, 2), std::invalid_argument);
     EXPECT_THROW(SlabTransform<float>(8, 8, 8, 2, 2), std::invalid_argument);
     EXPECT_THROW(SlabTransform<float>(8, 8, 8, 0, 0), std::invalid_argument);

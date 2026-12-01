@@ -6,7 +6,6 @@
  */
 
 #include "internal/slab_transform.h"
-#include "internal/support.h"
 
 #include <algorithm>
 #include <cstring>
@@ -39,10 +38,9 @@ SlabTransform<T>::SlabTransform(size_t width, size_t height, size_t depth, int r
     _planes(width, height, 0, Modes::CPU),
     _columns(width, depth, 0, Modes::CPU)
 {
-    if (!IsPowerOfTwo(width) || !IsPowerOfTwo(height) || !IsPowerOfTwo(depth)) {
-        throw std::invalid_argument("The distributed transform needs every extent a power of two, got "
-                                    + std::to_string(width) + " x " + std::to_string(height) + " x "
-                                    + std::to_string(depth) + ".");
+    if (width == 0 || height == 0 || depth == 0) { // any extent since B-005, but a 3D one
+        throw std::invalid_argument("The distributed transform needs a 3D extent, got " + std::to_string(width)
+                                    + " x " + std::to_string(height) + " x " + std::to_string(depth) + ".");
     }
     if (size < 1 || rank < 0 || rank >= size) {
         throw std::invalid_argument("The distributed transform: rank " + std::to_string(rank) + " of "

@@ -652,7 +652,34 @@ TEST(MinkowskiFields, RejectsBadSetup)
 {
     EXPECT_THROW(MinkowskiFields<double>(16, 16, 16, WindowShape::Ball, {}), std::invalid_argument);
     EXPECT_THROW(MinkowskiFields<double>(16, 16, 16, WindowShape::Ball, { 8.0 }), std::invalid_argument);
-    EXPECT_THROW(MinkowskiFields<double>(12, 16, 16, WindowShape::Ball, { 2.0 }), std::invalid_argument); // not a power of two
+}
+
+TEST(MinkowskiFields, TakeAnyExtent)
+{
+    // B-005: through the CPU convolutions, any extent -- against the brute-force
+    // ball sum and the spatial-sum identity on 12 x 10 x 6.
+    const Volume vol = RandomVolume(12, 10, 6, 31);
+    const size_t plane = vol.v.size();
+    const std::vector<double> radii = { 1.5, 2.5 };
+    MinkowskiFields<double> mf(12, 10, 6, WindowShape::Ball, radii, WindowNormalisation::Sum);
+    std::vector<double> out(mf.FieldCount() * plane);
+    mf.Compute(vol.v.data(), out.data());
+    for (size_t s = 0; s < radii.size(); ++s) {
+        const auto ref = BallSumReference(vol, radii[s]);
+        for (size_t f = 0; f < 4; ++f) {
+            for (size_t n = 0; n < plane; ++n) {
+                ASSERT_NEAR(out[(f * radii.size() + s) * plane + n], ref[f * plane + n], 1e-9) << "functional " << f;
+            }
+        }
+    }
+    const MinkowskiValues g = Global(vol, MinkowskiBoundary::Periodic);
+    MinkowskiFields<double> gauss(12, 10, 6, WindowShape::Gaussian, { 2.0 }, WindowNormalisation::Sum);
+    gauss.Compute(vol.v.data(), out.data());
+    double sum = 0.0;
+    for (size_t n = 0; n < plane; ++n) {
+        sum += out[n]; // functional 0, the volume
+    }
+    EXPECT_NEAR(sum, gauss.WindowWeight(0) * g.volume, 1e-8 * gauss.WindowWeight(0) * g.volume);
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +733,13 @@ TEST(SurfaceNormalTensor, FlatSlabIsExactOnAnisotropicVoxels)
 
     SurfaceNormalTensor<float> single(W, H, D, 1.5, s);
     ExpectTensorNear(single.Compute(slabZ.data()), { 0, 0, areaZ, 0, 0, 0 }, 1e-5 * areaZ);
+
+    // B-005: the same on extents that are not powers of two.
+    const size_t W2 = 24, H2 = 12, D2 = 40;
+    const auto slab2 = Body(W2, H2, D2, [](size_t, size_t, size_t k) { return k >= 12 && k < 27; });
+    const double area2 = 2.0 * (W2 * s.x) * (H2 * s.y);
+    SurfaceNormalTensor<double> odd(W2, H2, D2, 1.5, s);
+    ExpectTensorNear(odd.Compute(slab2.data()), { 0, 0, area2, 0, 0, 0 }, 1e-10 * area2);
 }
 
 TEST(SurfaceNormalTensor, TiltedSlabHasTheOffDiagonalComponent)
@@ -781,7 +815,6 @@ TEST(SurfaceNormalTensor, DensitiesSumToTheTensorAndArgumentsAreChecked)
         EXPECT_NEAR(sum, expected[p], 1e-6 * std::max(1.0, std::fabs(expected[p]))) << p;
     }
     EXPECT_THROW(SurfaceNormalTensor<float>(16, 16, 0, 1.0), std::invalid_argument);
-    EXPECT_THROW(SurfaceNormalTensor<float>(16, 12, 16, 1.0), std::invalid_argument);
     EXPECT_THROW(SurfaceNormalTensor<float>(16, 16, 16, 0.0), std::invalid_argument);
     EXPECT_THROW(SurfaceNormalTensor<float>(16, 16, 16, 1.0, {}, Modes::RFFT), std::invalid_argument);
 }

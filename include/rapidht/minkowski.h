@@ -187,7 +187,7 @@ enum class WindowNormalisation {
  *   mf.Compute(solid.data(), out.data());
  * @endcode
  *
- * @tparam T float or double. Extents must be powers of two (HartleyTransform).
+ * @tparam T float or double. Any extents on the CPU (B-005).
  */
 template <typename T>
 class MinkowskiFields {
@@ -261,7 +261,8 @@ struct SurfaceTensor {
  * to that component of Compute; convolve them with a window (EvenKernelBank) for local
  * anisotropy fields.
  *
- * @tparam T float or double. 3D only; extents must be powers of two.
+ * @tparam T float or double. 3D only; any extents on the CPU, powers of two on
+ *         Modes::GPUFactored.
  */
 template <typename T>
 class SurfaceNormalTensor {
@@ -270,8 +271,8 @@ public:
      * @param sigma Smoothing in the unit of `spacing`; positive.
      * @param spacing Voxel edge lengths (anisotropic voxels allowed).
      * @param mode Modes::CPU or Modes::GPUFactored, for the convolutions.
-     * @throws std::invalid_argument on a 1D or 2D extent, a non-power of two, a bad
-     *         sigma or spacing, or another mode.
+     * @throws std::invalid_argument on a 1D or 2D extent, a bad sigma or spacing,
+     *         or another mode (and, on Modes::GPUFactored, a non-power of two).
      */
     SurfaceNormalTensor(size_t width, size_t height, size_t depth, double sigma, Spacing spacing = {},
         Modes mode = Modes::CPU);

@@ -61,8 +61,8 @@ def test_transform_object_is_reused_and_leaves_its_input():
     assert np.array_equal(x, before)
     with pytest.raises(ValueError):
         t.forward(np.zeros((8, 4, 4)))
-    with pytest.raises(ValueError):
-        rapidht.dht(np.zeros(12))  # not a power of two
+    x12 = signal((12, 10, 6))  # B-005: any extents on the CPU
+    assert np.allclose(rapidht.dht(x12), numpy_dht(x12), atol=1e-11)
 
 
 @pytest.mark.parametrize("shape", SHAPES)

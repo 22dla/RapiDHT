@@ -37,7 +37,7 @@ cmake --preset cpu && cmake --build --preset cpu -j && ctest --preset cpu
 # ноутбук (Windows)
 cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset windows-cpu
 ```
-Ожидается 171 тест; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 163; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 167), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
+Ожидается 174 теста; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 166; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 170), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
@@ -53,7 +53,7 @@ RAPIDHT_CUDA=1 pip install ".[test]"     # с GPU-путём для torch/CuPy �
 - Публичный API — Doxygen-комментарии в `include/rapidht/`; публичные заголовки не должны упоминать CUDA-типы (состояние устройства — за `Impl`).
 - Тесты проверяют математику, а не только обратимость: сверка с прямым вычислением определения O(N²) (`tests/test_support.h`) и аналитическими парами. Любой новый алгоритм — с тестом против эталона, в float и double, на неквадратных размерах.
 - OpenMP: MSVC поддерживает только OpenMP 2.0 — индекс `parallel for` должен быть знаковым целым, без `collapse` на непрямоугольных циклах.
-- Соглашения преобразования: прямое ненормированное, обратное = прямое × 1/N; хранение `i + W*(j + H*k)`; размеры — степени двойки; `height == 0` → 1D, `depth == 0` → 2D.
+- Соглашения преобразования: прямое ненормированное, обратное = прямое × 1/N; хранение `i + W*(j + H*k)`; размеры — любые на CPU (не степени двойки — Bluestein, B-005) и `GPUFFT`, степени двойки на `GPUFactored`, `RFFT`, в фильтре Баттерворта; `height == 0` → 1D, `depth == 0` → 2D.
 
 ## Железо: что помнить
 - На 3060 Ti FP64 примерно в 64 раза медленнее FP32: GPU-счёт в `float`, `double` — для эталонов.

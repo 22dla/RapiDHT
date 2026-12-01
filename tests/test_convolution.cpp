@@ -388,11 +388,18 @@ TEST(EvenKernelBank, RejectsOddKernelAndEmptyBank)
     EXPECT_EQ(bank.KernelCount(), 0u);
 }
 
-TEST(EvenKernelBank, RejectsNonPowerOfTwoExtentUpFront)
+TEST(EvenKernelBank, TakesAnyExtentOnTheCpu)
 {
-    // Would otherwise throw inside an OpenMP region and terminate the process.
-    EXPECT_THROW(EvenKernelBank<double>(12, 16, 16), std::invalid_argument);
-    EXPECT_THROW(EvenKernelConvolution<double>(16, 6, 0), std::invalid_argument);
+    // B-005: the CPU transform takes any extent, and with it the convolutions;
+    // the bank against the direct circular convolution on 12 x 10 x 6.
+    const Dims d = Dims::Of(12, 10, 6);
+    const auto f = MakeSignal(d.Total());
+    const auto g = MakeConvolutionKernel(d, true);
+    EvenKernelBank<double> bank(12, 10, 6);
+    bank.AddKernel(g.data());
+    std::vector<double> out(d.Total());
+    bank.Apply(f.data(), out.data());
+    ExpectClose(out, ReferenceCircularConvolution(f, g, d), 1e-12);
 }
 
 // ---------------------------------------------------------------------------
