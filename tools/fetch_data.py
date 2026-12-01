@@ -6,7 +6,7 @@
     python3 tools/fetch_data.py fetch NAME [--path DIR] [--src DIR]
 
 The root is --root, else $RAPIDHT_DATA, else ~/data; a data set lives in <root>/<dir>,
-or wherever --path says (the author's Imperial copies are in hno-porous/data/rocks).
+or wherever --path says.
 
 list    every data set with how many of its files are present and how many checked.
 verify  the size and SHA-256 of every file present, against the manifest. Exit 1 if any

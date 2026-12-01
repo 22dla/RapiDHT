@@ -29,7 +29,7 @@ run_experiment = load_tool("run_experiment")
 
 def test_manifest_lists_sizes_and_checksums_and_how_to_get_each_file():
     sets = fetch_data.load()
-    assert set(sets) >= {"imperial2015", "korneev"}
+    assert "korneev" in sets
     for name, spec in sets.items():
         assert spec["access"] in ("url", "manual", "derived"), name
         assert spec["title"] and spec["dir"] and spec["files"], name

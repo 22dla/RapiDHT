@@ -14,9 +14,8 @@ python3 tools/run_experiment.py experiments/b204_miles.toml --dry-run      # the
 
 # data: under $RAPIDHT_DATA (default ~/data), one folder per data set
 python3 tools/fetch_data.py list
-python3 tools/fetch_data.py fetch imperial2015          # explains where to get it
+python3 tools/fetch_data.py fetch korneev               # prints the recipe of each missing file
 python3 tools/fetch_data.py verify korneev
-python3 tools/fetch_data.py verify imperial2015 --path ~/projects/hno-porous/data/rocks
 ```
 
 | Config | Script | Seed | What it shows | Time (desktop) |
@@ -47,8 +46,10 @@ their YAML configs.
 
 | Data set | Access | Files | Used by |
 | --- | --- | ---: | --- |
-| `imperial2015` — Bentheimer, Doddington, Estaillades, Ketton, 1000³ segmented | manual: the Imperial College site refuses scripts; download in a browser | 8, 79 MB | hno-porous, real rocks for R-1 |
 | `korneev` — Hanford columns C6197A, C6203A, uint16 crops | derived from TIFF slices that are not openly published; recipes in the manifest | 6, 6.9 GB | R-5 accuracy on real tomograms |
 
 A file that gets a `url` in the manifest is downloaded by `fetch` (to `.part`, checked,
 then renamed, so a wrong download never takes the real name).
+
+The Imperial College 2015 rocks, used only by hno-porous, moved to its own manifest
+(`configs/datasets.toml`, `scripts/fetch_data.py` there) on 2026-12-01.
