@@ -75,6 +75,7 @@ __all__ = [
     "make_window",
     "minkowski_densities",
     "minkowski_functionals",
+    "principal_axes",
     "separable_dht",
     "surface_normal_tensor",
     "wrap_kernel",
@@ -590,3 +591,67 @@ class SurfaceNormalTensor:
 def surface_normal_tensor(volume, sigma: float = 1.0, spacing=None) -> np.ndarray:
     """The 3 x 3 integral of n n dS of a 3D binary volume (see SurfaceNormalTensor)."""
     return SurfaceNormalTensor(np.shape(volume), sigma, spacing, dtype=np.float64)(volume)
+
+
+# ---------------------------------------------------------------------------------------
+# Principal axes of a symmetric 3 x 3 tensor (B-405)
+# ---------------------------------------------------------------------------------------
+
+
+def principal_axes(tensor, symmetric_tolerance: float = 1e-2):
+    """Principal values, axes and Euler angles of a 3 x 3 tensor: permeability, surface normal.
+
+    Returns (values, rotation, angles):
+
+    - values: the eigenvalues of the symmetric part, one per principal axis;
+    - rotation: a proper rotation (orthonormal, det +1) whose column i is the axis of values[i],
+      so tensor = rotation @ diag(values) @ rotation.T. Each axis is matched to the nearest
+      coordinate axis and points to its positive side, so for a nearly diagonal tensor the
+      rotation is nearly the identity and values come in the tensor's own axis order;
+    - angles: (psi, theta, phi) in radians with rotation = Rz(phi) @ Ry(theta) @ Rx(psi), the
+      dissertation's convention (2.48)-(2.53): theta in [-pi/2, pi/2]; at gimbal lock (theta =
+      +-pi/2) phi is set to 0. The second triad of the dissertation, (pi + psi, pi - theta,
+      pi + phi), is the same rotation.
+
+    A tensor that is not symmetric is symmetrised first, (T + T.T) / 2: a permeability tensor is
+    symmetric (Onsager), and only a symmetric one has orthogonal eigenvectors -- orthonormalising
+    the eigenvectors of a non-symmetric one does not diagonalise it. ValueError if the antisymmetric
+    part exceeds symmetric_tolerance of the norm: then the input is not what it should be.
+    """
+    t = np.asarray(tensor, dtype=float)
+    if t.shape != (3, 3):
+        raise ValueError(f"expected a 3 x 3 tensor, got shape {t.shape}")
+    sym = 0.5 * (t + t.T)
+    norm = np.linalg.norm(sym)
+    if norm > 0 and np.linalg.norm(0.5 * (t - t.T)) > symmetric_tolerance * norm:
+        raise ValueError("the tensor is far from symmetric; its principal axes are not orthogonal")
+    values, vectors = np.linalg.eigh(sym)
+    # Axis i of the result: the eigenvector nearest to coordinate axis i (greedy on |cos|).
+    order = [-1, -1, -1]
+    taken: set[int] = set()
+    for _ in range(3):
+        best = max(
+            ((abs(vectors[axis, k]), axis, k) for axis in range(3) if order[axis] < 0 for k in range(3) if k not in taken)
+        )
+        order[best[1]] = best[2]
+        taken.add(best[2])
+    values = values[order]
+    rotation = vectors[:, order]
+    rotation *= np.where(np.diag(rotation) < 0, -1.0, 1.0)
+    if np.linalg.det(rotation) < 0:  # a reflection: flip the axis least aligned with its coordinate axis
+        k = int(np.argmin(np.abs(np.diag(rotation))))
+        rotation[:, k] = -rotation[:, k]
+    r31 = float(np.clip(rotation[2, 0], -1.0, 1.0))
+    if abs(r31) < 1.0 - 1e-12:
+        theta = -np.arcsin(r31)
+        c = np.cos(theta)
+        psi = np.arctan2(rotation[2, 1] / c, rotation[2, 2] / c)
+        phi = np.arctan2(rotation[1, 0] / c, rotation[0, 0] / c)
+    else:
+        phi = 0.0
+        if r31 < 0:
+            theta, psi = np.pi / 2, np.arctan2(rotation[0, 1], rotation[0, 2])
+        else:
+            theta, psi = -np.pi / 2, np.arctan2(-rotation[0, 1], -rotation[0, 2])
+    return values, rotation, (float(psi), float(theta), float(phi))
+

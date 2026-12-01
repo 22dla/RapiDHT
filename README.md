@@ -312,6 +312,7 @@ solid = np.random.rand(64, 64, 64) < 0.4
 rapidht.minkowski_functionals(solid)        # {'volume': ..., 'surface': ..., 'mean_curvature': ..., 'euler': ...}
 fields = rapidht.MinkowskiFields(solid.shape, radii=(2, 4, 8))(solid)   # (4, 3, 64, 64, 64)
 rapidht.surface_normal_tensor(solid, sigma=1.5)                         # 3 x 3, integral of n n dS
+values, rotation, (psi, theta, phi) = rapidht.principal_axes(K)        # any symmetric 3 x 3 tensor
 ```
 
 A numpy array of shape `(n0, n1, n2)` is the C++ volume with width `n2`,

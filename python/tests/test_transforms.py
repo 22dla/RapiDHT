@@ -193,3 +193,54 @@ def test_leading_axes_are_a_batch_and_inplace_works_on_numpy():
             t.forward(bad, inplace=True)
     with pytest.raises(ValueError):
         t.forward(signal((8, 8)))  # the trailing axes must be the transform's
+
+
+def rotation_zyx(psi, theta, phi):
+    cx, sx, cy, sy, cz, sz = np.cos(psi), np.sin(psi), np.cos(theta), np.sin(theta), np.cos(phi), np.sin(phi)
+    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    return rz @ ry @ rx
+
+
+def test_principal_axes_reproduce_table_9_of_the_dissertation():
+    # Its table 8 (3D-filtered tensors, darcy) gives table 9 (principal values and P, 4 digits).
+    k8 = {
+        "C6197A": [[8.13, -1.51, -1.77], [-1.51, 9.56, 0.85], [-1.77, 0.85, 23.82]],
+        "C6203A": [[8.68, 0.07, -0.91], [0.07, 13.07, 1.83], [-0.91, 1.83, 29.72]],
+    }
+    d9 = {"C6197A": [7.10, 10.32, 24.09], "C6203A": [8.63, 12.87, 29.95]}
+    p9 = {
+        "C6197A": [[0.8597, -0.4974, -0.1164], [0.5067, 0.8593, 0.0702], [0.0651, -0.1194, 0.9907]],
+        "C6203A": [[0.9983, 0.0403, -0.0419], [-0.0356, 0.9936, 0.1076], [0.0460, -0.1060, 0.9933]],
+    }
+    for name, k in k8.items():
+        values, rot, angles = rapidht.principal_axes(k)
+        assert np.allclose(values, d9[name], atol=0.015)
+        assert np.allclose(rot, p9[name], atol=2e-3)
+        assert np.isclose(np.linalg.det(rot), 1.0)
+        assert np.allclose(rot @ np.diag(values) @ rot.T, k, atol=1e-12)
+        assert np.allclose(rotation_zyx(*angles), rot, atol=1e-12)
+
+
+def test_principal_axes_are_a_proper_rotation_with_the_dissertations_euler_angles():
+    rng = np.random.default_rng(4)
+    for _ in range(50):
+        psi, phi = rng.uniform(-0.6, 0.6, 2)
+        theta = rng.uniform(-0.6, 0.6)
+        rot = rotation_zyx(psi, theta, phi)
+        values = np.array([1.0, 3.0, 9.0]) * rng.uniform(0.5, 2.0)
+        k = rot @ np.diag(values) @ rot.T
+        got_values, got_rot, got_angles = rapidht.principal_axes(k)
+        assert np.allclose(got_values, values) and np.allclose(got_rot, rot, atol=1e-10)
+        assert np.allclose(got_angles, (psi, theta, phi), atol=1e-10)
+    # Gimbal lock: theta = pi/2, phi set to 0, the rotation itself still exact.
+    k = rotation_zyx(0.3, np.pi / 2, 0.0) @ np.diag([1.0, 2.0, 5.0]) @ rotation_zyx(0.3, np.pi / 2, 0.0).T
+    _, rot, angles = rapidht.principal_axes(k)
+    assert np.isclose(np.linalg.det(rot), 1.0) and np.allclose(rot @ rot.T, np.eye(3))
+    assert np.allclose(rotation_zyx(*angles), rot, atol=1e-9)
+    # Not symmetric: refused beyond the tolerance, symmetrised within it.
+    with pytest.raises(ValueError):
+        rapidht.principal_axes([[1, 0.5, 0], [0, 2, 0], [0, 0, 3]])
+    values, _, _ = rapidht.principal_axes([[1, 1e-4, 0], [0, 2, 0], [0, 0, 3]])
+    assert np.allclose(values, [1, 2, 3], atol=1e-6)
