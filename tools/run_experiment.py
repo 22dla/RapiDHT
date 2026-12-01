@@ -10,6 +10,7 @@ A config (experiments/*.toml) names the script and its arguments, seed included:
     backlog = ["B-204"]              # optional: the tasks it belongs to
     needs = ["rapidht"]              # optional: modules whose versions are recorded
     datasets = ["korneev"]           # optional: checked with tools/fetch_data.py first
+    deterministic = true             # optional: no randomness, so no seed to state
 
     [args]                           # --key value for each; true is a bare --key
     reps = 8

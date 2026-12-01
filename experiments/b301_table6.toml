@@ -1,0 +1,11 @@
+# B-301: table 6 of the dissertation recomputed from its sheet and the saved segmentations.
+# Needs the dissertation's code archive (not in this repository); no randomness, 11 s.
+#   python3 tools/run_experiment.py experiments/b301_table6.toml
+
+[experiment]
+script = "tools/b301_table6.py"
+backlog = ["B-301"]
+deterministic = true
+
+[args]
+final = "~/Documents/career/phd/НИР общее/MATLAB/final"

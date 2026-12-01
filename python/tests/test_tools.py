@@ -97,7 +97,8 @@ def test_every_experiment_config_matches_its_script():
             spec = run_experiment.tomllib.load(f)
         script = REPO / spec["experiment"]["script"]
         assert script.is_file(), config.name
-        assert "seed" in spec["args"], f"{config.name}: an experiment states its seed"
+        deterministic = spec["experiment"].get("deterministic", False)
+        assert deterministic or "seed" in spec["args"], f"{config.name}: an experiment states its seed"
         source = script.read_text()
         for key in spec["args"]:
             assert f'"--{key}"' in source, f"{config.name}: {script.name} takes no --{key}"
