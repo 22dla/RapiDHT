@@ -60,6 +60,7 @@
 
 #ifdef RAPIDHT_BENCH_WITH_FFTW
 #include <fftw3.h>
+#include <omp.h>
 #endif
 
 #ifdef RAPIDHT_WITH_CUDA
@@ -418,6 +419,142 @@ void BM_Fftw(benchmark::State& state, size_t width, size_t height, size_t depth)
     fftw_destroy_plan(plan);
     fftw_free(in);
     fftw_free(out);
+}
+#endif
+
+#ifdef RAPIDHT_BENCH_WITH_FFTW
+/*
+ * B-106: FFTW on equal terms -- the same precision, the same number of threads
+ * (fftw_plan_with_nthreads(omp_get_max_threads()), FFTW's OpenMP backend), and
+ * the same function:
+ *
+ *   FFTWThreadsDHT/   FFTW_DHT along every axis: in 2D and 3D the *separable*
+ *                     transform, the opponent of CPUSeparable/;
+ *   FFTWThreadsHartley/  r2c into the half spectrum and one pass H = Re X - Im X
+ *                     (each stored coefficient writes itself and its mirror):
+ *                     the true transform, the opponent of CPU/, as cuFFT/ is on
+ *                     the device.
+ *
+ * FFTW_MEASURE plans, excluded from the timing; out of place, so the input
+ * stays as it is and needs no restoring. The older FFTW/ row (double, one
+ * thread, DHT) stays for continuity with the 2026-11-06 figures.
+ */
+template <typename T>
+struct Fftw;
+
+template <>
+struct Fftw<double> {
+    using Plan = fftw_plan;
+    using Complex = fftw_complex;
+    static double* Real(size_t n) { return fftw_alloc_real(n); }
+    static Complex* Cplx(size_t n) { return fftw_alloc_complex(n); }
+    static void Free(void* p) { fftw_free(p); }
+    static void Threads(int n) { fftw_plan_with_nthreads(n); }
+    static Plan Dht(int rank, const int* n, double* in, double* out)
+    {
+        const fftw_r2r_kind kinds[3] = { FFTW_DHT, FFTW_DHT, FFTW_DHT };
+        return fftw_plan_r2r(rank, n, in, out, kinds, FFTW_MEASURE);
+    }
+    static Plan R2c(int rank, const int* n, double* in, Complex* out)
+    {
+        return fftw_plan_dft_r2c(rank, n, in, out, FFTW_MEASURE);
+    }
+    static void Execute(Plan p) { fftw_execute(p); }
+    static void Destroy(Plan p) { fftw_destroy_plan(p); }
+};
+
+template <>
+struct Fftw<float> {
+    using Plan = fftwf_plan;
+    using Complex = fftwf_complex;
+    static float* Real(size_t n) { return fftwf_alloc_real(n); }
+    static Complex* Cplx(size_t n) { return fftwf_alloc_complex(n); }
+    static void Free(void* p) { fftwf_free(p); }
+    static void Threads(int n) { fftwf_plan_with_nthreads(n); }
+    static Plan Dht(int rank, const int* n, float* in, float* out)
+    {
+        const fftw_r2r_kind kinds[3] = { FFTW_DHT, FFTW_DHT, FFTW_DHT };
+        return fftwf_plan_r2r(rank, n, in, out, kinds, FFTW_MEASURE);
+    }
+    static Plan R2c(int rank, const int* n, float* in, Complex* out)
+    {
+        return fftwf_plan_dft_r2c(rank, n, in, out, FFTW_MEASURE);
+    }
+    static void Execute(Plan p) { fftwf_execute(p); }
+    static void Destroy(Plan p) { fftwf_destroy_plan(p); }
+};
+
+/// The half spectrum of an r2c transform, (W/2 + 1) x H x D, into the full
+/// Hartley transform: the CPU twin of SpectrumToHartley in cufft_common.cuh.
+template <typename T, typename C>
+void HalfSpectrumToHartley(const C* spectrum, T* out, size_t W, size_t H, size_t D)
+{
+    const size_t half = W / 2 + 1;
+    const long long rows = static_cast<long long>(H * D);
+#pragma omp parallel for
+    for (long long row = 0; row < rows; ++row) {
+        const size_t y = static_cast<size_t>(row) % H;
+        const size_t z = static_cast<size_t>(row) / H;
+        const size_t ym = (y == 0) ? 0 : H - y;
+        const size_t zm = (z == 0) ? 0 : D - z;
+        const C* in = spectrum + half * static_cast<size_t>(row);
+        T* dst = out + W * static_cast<size_t>(row);
+        T* mirror = out + W * (ym + H * zm);
+        for (size_t x = 0; x < half; ++x) {
+            const T re = in[x][0], im = in[x][1];
+            dst[x] = re - im;
+            if (x > 0 && 2 * x < W) {
+                mirror[W - x] = re + im;
+            }
+        }
+    }
+}
+
+template <typename T>
+void BM_FftwThreads(benchmark::State& state, size_t width, size_t height, size_t depth, bool hartley)
+{
+    using F = Fftw<T>;
+    const size_t count = ElementCount(width, height, depth);
+    const size_t W = width, H = (height == 0 ? 1 : height), D = (depth == 0 ? 1 : depth);
+    const int rank = depth > 0 ? 3 : height > 0 ? 2
+                                                : 1;
+    // FFTW's order: slowest axis first.
+    const int dims3[3] = { static_cast<int>(D), static_cast<int>(H), static_cast<int>(W) };
+    const int* dims = dims3 + (3 - rank);
+
+    T* in = F::Real(count);
+    T* out = F::Real(count);
+    typename F::Complex* spectrum = hartley ? F::Cplx((W / 2 + 1) * H * D) : nullptr;
+    if (in == nullptr || out == nullptr || (hartley && spectrum == nullptr)) {
+        state.SkipWithError("fftw allocation failed");
+        return;
+    }
+    const std::vector<T> pristine = MakeSignal<T>(count);
+    F::Threads(omp_get_max_threads());
+    typename F::Plan plan = hartley ? F::R2c(rank, dims, in, spectrum) : F::Dht(rank, dims, in, out);
+    // MEASURE planning overwrites the arrays: fill them after.
+    std::memcpy(in, pristine.data(), count * sizeof(T));
+    if (plan == nullptr) {
+        state.SkipWithError("fftw planning failed");
+    } else {
+        for (auto _ : state) {
+            F::Execute(plan);
+            if (hartley) {
+                HalfSpectrumToHartley(spectrum, out, W, H, D);
+            }
+            benchmark::DoNotOptimize(out);
+            benchmark::ClobberMemory();
+        }
+        F::Destroy(plan);
+    }
+    state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * count));
+    state.counters["N"] = static_cast<double>(count);
+    state.counters["threads"] = static_cast<double>(omp_get_max_threads());
+    F::Free(in);
+    F::Free(out);
+    if (spectrum != nullptr) {
+        F::Free(spectrum);
+    }
 }
 #endif
 
@@ -1274,6 +1411,16 @@ void RegisterFor(const Extent* extents, size_t n, const char* rank, const char* 
                 [e](benchmark::State& s) { BM_Forward<T>(s, e.width, e.height, e.depth, Modes::CPU, true); })
                 ->Unit(benchmark::kMicrosecond);
         }
+
+#ifdef RAPIDHT_BENCH_WITH_FFTW
+        // B-106: FFTW with as many threads as this run's OpenMP, in this precision.
+        benchmark::RegisterBenchmark(("FFTWThreadsDHT/" + suffix).c_str(),
+            [e](benchmark::State& s) { BM_FftwThreads<T>(s, e.width, e.height, e.depth, false); })
+            ->Unit(benchmark::kMicrosecond);
+        benchmark::RegisterBenchmark(("FFTWThreadsHartley/" + suffix).c_str(),
+            [e](benchmark::State& s) { BM_FftwThreads<T>(s, e.width, e.height, e.depth, true); })
+            ->Unit(benchmark::kMicrosecond);
+#endif
 
         if (kCudaEnabled && GpuMatrixBytes(e, sizeof(T)) <= kGpuMatrixBudget) {
             benchmark::RegisterBenchmark(("GPU/" + suffix).c_str(),
@@ -2283,6 +2430,10 @@ constexpr size_t CountOf(const Extent (&)[N])
 int main(int argc, char** argv)
 {
     benchmark::Initialize(&argc, argv);
+#ifdef RAPIDHT_BENCH_WITH_FFTW
+    fftw_init_threads();
+    fftwf_init_threads();
+#endif
 
     // Volumes first: they are what the measurements are for.
     RegisterFor<double>(kExtents3D, CountOf(kExtents3D), "3D", "f64");

@@ -134,12 +134,18 @@ endif()
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(FFTW3 QUIET IMPORTED_TARGET fftw3)
+    pkg_check_modules(FFTW3F QUIET IMPORTED_TARGET fftw3f)
 endif()
+# B-106: the threaded FFTW rows need FFTW's OpenMP libraries, which have no
+# pkg-config file of their own; found next to the others.
+find_library(RAPIDHT_FFTW3_OMP fftw3_omp)
+find_library(RAPIDHT_FFTW3F_OMP fftw3f_omp)
 
-if(TARGET PkgConfig::FFTW3)
-    target_link_libraries(bench_transform PRIVATE PkgConfig::FFTW3)
+if(TARGET PkgConfig::FFTW3 AND TARGET PkgConfig::FFTW3F AND RAPIDHT_FFTW3_OMP AND RAPIDHT_FFTW3F_OMP)
+    target_link_libraries(bench_transform PRIVATE ${RAPIDHT_FFTW3_OMP} ${RAPIDHT_FFTW3F_OMP}
+                                                  PkgConfig::FFTW3 PkgConfig::FFTW3F)
     target_compile_definitions(bench_transform PRIVATE RAPIDHT_BENCH_WITH_FFTW)
     message(STATUS "RapiDHT: benchmarks will include the FFTW baseline")
 else()
-    message(STATUS "RapiDHT: FFTW not found, benchmarks will skip the baseline")
+    message(STATUS "RapiDHT: FFTW (fftw3, fftw3f and their _omp libraries) not found, benchmarks will skip the baseline")
 endif()

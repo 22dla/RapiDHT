@@ -211,7 +211,7 @@ vectorised butterflies should give. For scale, `scipy.fft.rfftn` (pocketfft) on
 the same container with 2 workers takes 6.1 ms at 128³ and 49.5 ms at 256³ in
 `float` -- RapiDHT is within 1.05–1.2× of it while computing the true rather
 than the separable transform. On the desktop, see the table at the top and
-[FFTW, for reference](#fftw-for-reference).
+[FFTW on equal terms](#fftw-on-equal-terms-b-106-2026-12-01).
 
 ---
 
@@ -1362,17 +1362,52 @@ What follows:
   picked the faster mode each time. At 128² (11.1 against 11.2 µs) and
   1024 × 1024 × 512 the two are within 1 %, so either answer is right there.
 
-## FFTW, for reference
+## FFTW on equal terms (B-106, 2026-12-01)
 
-`FFTW_DHT` in double takes 15 871 / 144 146 / 1 500 455 µs on the same volumes
-(2026-11-06; run-to-run variation 18% / 2% / 11%, the noisiest figures here).
-The CPU backend in double takes 2 811 / 40 449 / 442 164 µs: 3.4–5.6× faster.
-Before B-106 it was 2.2–3.4× slower.
+The earlier comparison (FFTW_DHT in double on one thread against this backend on
+six, 2026-11-06: "3.4–5.6 times faster") was not like for like. Now FFTW runs in
+the same precision, with as many threads (its OpenMP backend,
+`fftw_plan_with_nthreads(omp_get_max_threads())`, `FFTW_MEASURE` plans), and on
+the same function:
 
-That is not "faster than FFTW". FFTW here runs on one thread against our six,
-and in 2D/3D it computes the *separable* transform while RapiDHT computes the
-true multidimensional one, Bracewell pass included. A like-for-like comparison
-needs either FFTW with threads or this backend with `OMP_NUM_THREADS=1`.
+- **true transform**: `CPU/` against FFTW r2c into the half spectrum plus one
+  pass H = Re X − Im X (`FFTWThreadsHartley/`, the CPU twin of the cuFFT
+  baseline);
+- **separable transform**: `CPUSeparable/` against `FFTW_DHT` along every axis
+  (`FFTWThreadsDHT/`), which in 2D and 3D is the separable one.
+
+Desktop i5-12400, GCC 15, FFTW 3.3.10, median of 5, cv ≤ 2.1 % (6 threads) and
+≤ 9.8 % (1 thread); `benchmarks/results/2026-12-01_evgeny_b106_t{6,1}.json`. The
+ratio is ours over FFTW's: below 1 we are faster.
+
+| | true, 6 thr | ratio | true, 1 thr | ratio | separable, 6 thr | ratio | separable, 1 thr | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| f32 128³ | 1.63 / 0.89 ms | 1.84 | 8.65 / 4.35 | 1.99 | 1.50 / 2.89 | **0.52** | 7.76 / 10.5 | **0.74** |
+| f32 256³ | 19.0 / 20.4 ms | **0.93** | 83.3 / 50.5 | 1.65 | 15.9 / 23.8 | **0.67** | 75.6 / 109 | **0.69** |
+| f32 512³ | 210 / 193 ms | 1.09 | 910 / 677 | 1.34 | 180 / 226 | **0.80** | 849 / 1081 | **0.79** |
+| f64 128³ | 2.74 / 2.56 ms | 1.07 | 14.0 / 6.80 | 2.06 | 2.49 / 3.32 | **0.75** | 13.1 / 11.2 | 1.18 |
+| f64 256³ | 41.4 / 39.3 ms | 1.05 | 160 / 95.3 | 1.67 | 34.4 / 31.4 | 1.10 | 150 / 124 | 1.20 |
+| f64 512³ | 372 / 362 ms | 1.03 | 1537 / 1195 | 1.29 | 311 / 328 | **0.95** | 1454 / 1346 | 1.08 |
+| f32 512² | 0.28 / 0.12 ms | 2.29 | 1.23 / 0.46 | 2.64 | 0.27 / 0.27 | 1.00 | 1.14 / 1.07 | 1.06 |
+| f32 1024² | 1.31 / 0.39 ms | 3.34 | 6.32 / 2.11 | 3.00 | 1.27 / 1.33 | 0.96 | 5.93 / 4.86 | 1.22 |
+| f64 1024² | 1.80 / 0.71 ms | 2.52 | 8.68 / 3.00 | 2.89 | 1.75 / 1.62 | 1.08 | 8.18 / 5.29 | 1.55 |
+
+What follows:
+
+- **The true transform is FFTW's**, through r2c: on one thread 1.3–2.1 times
+  faster in 3D and 2.6–3.4 in 2D. On six threads 256³–512³ volumes come out
+  even (0.93–1.09): both are then limited by memory, not arithmetic. 2D images
+  stay 2.3–3.4 times faster with FFTW.
+- **The separable transform is ours** in float (0.52–0.80 of FFTW_DHT in 3D, on
+  one thread and on six); in double roughly even (0.75–1.20). FFTW_DHT is FFTW's
+  weak spot -- slower than its own r2c plus a pass -- so this says more about
+  FFTW_DHT than about us.
+- The B-106 goal, "within 1.5 of FFTW" for the true transform, holds on six
+  threads for 128³ in double and for 256³–512³ (0.93–1.09), not for 128³ in float
+  (1.84); on one thread only at 512³ (1.29–1.34); in 2D nowhere (2.3–3.4).
+- A first run with `OMP_PROC_BIND=close` and no `OMP_PLACES=cores` put six
+  threads on three cores of this hyper-threaded CPU and was 1.5–1.8 times slower
+  for both sides; it was discarded. Bind to cores, or not at all.
 
 ---
 
