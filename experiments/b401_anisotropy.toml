@@ -1,0 +1,16 @@
+# B-401: is k33 / k11 ~ 3 of the dissertation (tables 8, 9) the rock's or the method's? The
+# dissertation's permeability pipeline ported (A) against converged LBM on the same cubes (B) and on
+# physically cubic, isotropically resampled ones (C); a voxel against a physical Gaussian.
+# Needs the dissertation's code and volumes (not in this repository) and a GPU; about 1 h.
+#   ~/projects/hno-porous/.venv/bin/python tools/run_experiment.py experiments/b401_anisotropy.toml
+
+[experiment]
+script = "tools/b401_anisotropy.py"
+backlog = ["B-401", "B-405"]
+needs = ["rapidht", "torch", "h5py"]
+
+[args]
+phd = "~/Documents/career/phd/НИР общее/MATLAB/permeability_phd"
+cubes = 24
+a-cubes = 8
+seed = 11
