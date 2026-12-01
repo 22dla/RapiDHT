@@ -23,6 +23,9 @@ python3 tools/fetch_data.py verify imperial2015 --path ~/projects/hno-porous/dat
 | --- | --- | ---: | --- | ---: |
 | `b204_miles.toml` | `tools/b204_miles.py` | 1 | Minkowski functionals of a Boolean model against Miles; digital χ against the exact χ of the nerve (B-204, B-206) | 174 s |
 | `b107_boundary_shift.toml` | `tools/b107_boundary_shift.py` | 7 | How filtering before thresholding moves boundaries and induces anisotropy on thick slices (B-107) | 61 s |
+| `b301_table6.toml` | `tools/b301_table6.py` | — (deterministic) | Table 6 of the dissertation recomputed from its sheet and saved segmentations (B-301); needs the dissertation's archive | 11 s |
+| `b302_segmentation.toml` | `tools/b302_segmentation.py` | 3 | The synthetic samples segmented again from standardised Minkowski fields, K by BIC (B-302); needs the archive | 25 min |
+| `b401_anisotropy.toml` | `tools/b401_anisotropy.py` | 11 | Whether k33/k11 ≈ 3 of the dissertation is the rock's: its LBM ported, converged LBM, isotropic resampling (B-401); needs the archive and a GPU | 31 min |
 
 The `.meta.json` beside an output records the command and the effective arguments, the
 git commit and whether tracked files had uncommitted changes, the script's SHA-256,
