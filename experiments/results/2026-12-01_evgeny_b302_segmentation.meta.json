@@ -1,0 +1,60 @@
+{
+  "config": "experiments/b302_segmentation.toml",
+  "experiment": {
+    "script": "tools/b302_segmentation.py",
+    "backlog": [
+      "B-302",
+      "B-301"
+    ],
+    "needs": [
+      "rapidht",
+      "sklearn"
+    ]
+  },
+  "args": {
+    "final": "~/Documents/career/phd/НИР общее/MATLAB/final",
+    "radii": [
+      8.0,
+      16.0,
+      32.0
+    ],
+    "subsample": 20000,
+    "first": 11,
+    "samples": 120,
+    "seed": 3
+  },
+  "overrides": {},
+  "command": [
+    "/home/evgeny/projects/RapiDHT/tools/b302_segmentation.py",
+    "--final",
+    "~/Documents/career/phd/НИР общее/MATLAB/final",
+    "--radii",
+    "8.0",
+    "16.0",
+    "32.0",
+    "--subsample",
+    "20000",
+    "--first",
+    "11",
+    "--samples",
+    "120",
+    "--seed",
+    "3"
+  ],
+  "git_commit": "d2a6184d4de526738f6dbd89e5ae7b6f11e36247",
+  "git_dirty": false,
+  "script_sha256": "3e2ccb7285a684223ca50d1e3da6310c00797298a2eb082f2a183f6b1e265649",
+  "versions": {
+    "python": "3.12.15",
+    "numpy": "2.5.4",
+    "rapidht": "0.1.0",
+    "sklearn": "1.9.1"
+  },
+  "rapidht_gpu": true,
+  "host": "evgeny",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "started": "2026-12-01T19:16:05+04:00",
+  "seconds": 1484.94,
+  "exit_code": 0,
+  "output_sha256": "09c2230e4ef6b0f6903b5b732b237b264132d1a73c51de8a6d52d33a63238368"
+}

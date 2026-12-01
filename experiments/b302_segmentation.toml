@@ -1,0 +1,17 @@
+# B-302: the dissertation's synthetic samples segmented again from standardised Minkowski-functional
+# fields: GMM (K = 3, and K by BIC) and k-means++, against the true masks. Needs the dissertation's
+# code archive (not in this repository); CPU, about 25 minutes.
+#   ~/projects/hno-porous/.venv/bin/python tools/run_experiment.py experiments/b302_segmentation.toml
+
+[experiment]
+script = "tools/b302_segmentation.py"
+backlog = ["B-302", "B-301"]
+needs = ["rapidht", "sklearn"]
+
+[args]
+final = "~/Documents/career/phd/НИР общее/MATLAB/final"
+radii = [8.0, 16.0, 32.0]
+subsample = 20000
+first = 11
+samples = 120
+seed = 3

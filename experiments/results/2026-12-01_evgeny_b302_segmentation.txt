@@ -1,0 +1,12 @@
+  30 samples done
+  50 samples done
+  70 samples done
+  90 samples done
+  110 samples done
+samples 11-120; features: 4 Minkowski functionals x Gaussian windows (8.0, 16.0, 32.0), standardised;
+fitted on 20000 voxels, applied to all 128^3. MeanIoU, mean +- SD (median) over the samples
+method               usual MeanIoU      dissertation pooled
+gmm3        0.490 +- 0.090 (0.485)   0.494 +- 0.097 (0.486)
+kmeans3     0.518 +- 0.061 (0.513)   0.505 +- 0.075 (0.506)
+gmm-bic     0.567 +- 0.067 (0.566)   0.602 +- 0.065 (0.601)
+K chosen by BIC: 6: 110 (true: 3)
