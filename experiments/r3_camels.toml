@@ -1,0 +1,21 @@
+# R-3: local Minkowski-functional fields as CNN channels against a CNN on the map alone and an MLP
+# on global Minkowski curves, inferring Omega_m and sigma_8 from CAMELS IllustrisTNG total-matter
+# maps (LH set, z = 0). Needs the camels data set (tools/fetch_data.py fetch camels, 3.9 GB) and a
+# GPU; about 40 minutes.
+#   ~/projects/hno-porous/.venv/bin/python tools/run_experiment.py experiments/r3_camels.toml
+
+[experiment]
+script = "tools/r3_camels.py"
+backlog = ["R-3"]
+needs = ["rapidht", "torch"]
+datasets = ["camels"]
+
+[args]
+data = "~/data/camels"
+size = 128
+thresholds = [-0.5, 0.5, 1.5]
+radius = 4.0
+curve-points = 20
+epochs = 30
+batch = 64
+seed = 0

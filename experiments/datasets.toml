@@ -66,3 +66,26 @@ path = "C6203A_1024x1024xall.raw"
 bytes = 2103443456
 sha256 = "893496c33df67113a98ef707a5f5e3b101df379b28e7299082ad44d0aa2f87c6"
 recipe = "python3 tools/r5_tiff_to_raw.py {src}/C6203A {out}"
+
+[camels]
+title = "CAMELS Multifield Dataset: IllustrisTNG total-matter 2D maps, latin hypercube, z = 0 (Villaescusa-Navarro et al. 2022)"
+page = "https://camels-multifield-dataset.readthedocs.io/en/latest/data.html"
+access = "url"
+dir = "camels"
+note = """15 000 maps of 256^2 float32 (15 per simulation, a (25 Mpc/h)^2 periodic projection) and the \
+parameters of the 1000 simulations (Omega_m, sigma_8, A_SN1, A_AGN1, A_SN2, A_AGN2). The \
+Flatiron server is slow for large files (2.5 MB/s on 2026-12-03); Globus is the documented \
+alternative. Cite Villaescusa-Navarro et al., ApJS 259, 61 (2022)."""
+used_by = ["R-3 (tools/r3_camels.py)"]
+
+[[camels.files]]
+path = "params_LH_IllustrisTNG.txt"
+bytes = 48000
+sha256 = "83ec62cceb81547b8940d8ed77371834171648d5c8e8d99990cf012e71a5b2b8"
+url = "https://users.flatironinstitute.org/~fvillaescusa/priv/DEPnzxoWlaTQ6CjrXqsm0vYi8L7Jy/CMD/2D_maps/data/IllustrisTNG/params_LH_IllustrisTNG.txt"
+
+[[camels.files]]
+path = "Maps_Mtot_IllustrisTNG_LH_z=0.00.npy"
+bytes = 3932160128
+sha256 = "5003be9e6adf36aeb68d9a47f32d477bee880087e49f191df600bdb33391a816"
+url = "https://users.flatironinstitute.org/~fvillaescusa/priv/DEPnzxoWlaTQ6CjrXqsm0vYi8L7Jy/CMD/2D_maps/data/IllustrisTNG/Maps_Mtot_IllustrisTNG_LH_z=0.00.npy"
