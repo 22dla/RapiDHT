@@ -264,3 +264,18 @@ def test_2d_functionals_densities_and_fields_match_numpy():
         ball = rapidht.make_window((1, 24, 18), "ball", r)[0]
         want = np.real(np.fft.ifft2(np.fft.fft2(d) * np.fft.fft2(ball)))
         assert np.allclose(f[:, s], want, atol=1e-9)
+
+
+def test_one_object_called_from_several_threads():
+    # The methods run without the GIL and the objects keep work buffers; each call holds
+    # its object's lock (B-705). Without it, 79 of 80 results came out wrong here.
+    from concurrent.futures import ThreadPoolExecutor
+
+    rng = np.random.default_rng(1)
+    vols = [rng.random((16, 16, 16)) < 0.4 for _ in range(16)]
+    mf = rapidht.MinkowskiFields((16, 16, 16), radii=(2.0, 3.0))
+    serial = [mf(v) for v in vols]
+    for _ in range(3):
+        with ThreadPoolExecutor(8) as ex:
+            parallel = list(ex.map(mf, vols))
+        assert all(np.array_equal(a, b) for a, b in zip(serial, parallel))

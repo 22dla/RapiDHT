@@ -37,6 +37,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -86,6 +87,19 @@ template <typename T>
 using NumpyArray = nb::ndarray<nb::numpy, T>;
 
 size_t AtLeastOne(size_t n) { return n == 0 ? size_t { 1 } : n; }
+
+/*
+ * The wrapped objects keep work buffers and build their device path on first use, and
+ * their methods run without the GIL: one Python object called from several threads
+ * raced (B-705; MinkowskiFields from 8 threads gave 79 wrong results of 80). Each method
+ * call holds the mutex of its object -- from a pool, by the object's address, so the
+ * wrapped classes need no member for it; two objects rarely share one.
+ */
+std::unique_lock<std::mutex> LockObject(const void* object)
+{
+    static std::array<std::mutex, 64> pool;
+    return std::unique_lock<std::mutex>(pool[(reinterpret_cast<std::uintptr_t>(object) >> 4) % pool.size()]);
+}
 
 template <typename A>
 void CheckSize(const A& a, size_t expected, const char* caller)
@@ -226,33 +240,37 @@ void BindTyped(nb::module_& m, const char* suffix)
             })
         .def(
             "forward",
-            [](Tr& t, Array<T> a) { EachVolume(a.data(), a.size(), t.size, "dht", [&](T* p) { t.Cpu().ForwardTransform(p); }); },
+            [](Tr& t, Array<T> a) { const auto lock = LockObject(&t); EachVolume(a.data(), a.size(), t.size, "dht", [&](T* p) { t.Cpu().ForwardTransform(p); }); },
             release)
         .def(
             "inverse",
-            [](Tr& t, Array<T> a) { EachVolume(a.data(), a.size(), t.size, "idht", [&](T* p) { t.Cpu().InverseTransform(p); }); },
+            [](Tr& t, Array<T> a) { const auto lock = LockObject(&t); EachVolume(a.data(), a.size(), t.size, "idht", [&](T* p) { t.Cpu().InverseTransform(p); }); },
             release)
         .def(
             "separable",
             [](Tr& t, Array<T> a) {
+                const auto lock = LockObject(&t);
                 EachVolume(a.data(), a.size(), t.size, "separable_dht", [&](T* p) { t.Cpu().ForwardSeparable(p); });
             },
             release)
         .def(
             "forward",
             [](Tr& t, DeviceArray<T> a) {
+                const auto lock = LockObject(&t);
                 EachDeviceVolume(a.data(), a.size(), t.size, "dht", [&](DeviceVolume<T>& v) { t.Gpu().ForwardTransform(v); });
             },
             release)
         .def(
             "inverse",
             [](Tr& t, DeviceArray<T> a) {
+                const auto lock = LockObject(&t);
                 EachDeviceVolume(a.data(), a.size(), t.size, "idht", [&](DeviceVolume<T>& v) { t.Gpu().InverseTransform(v); });
             },
             release)
         .def(
             "separable",
             [](Tr& t, DeviceArray<T> a) {
+                const auto lock = LockObject(&t);
                 EachDeviceVolume(
                     a.data(), a.size(), t.size, "separable_dht", [&](DeviceVolume<T>& v) { t.Gpu().ForwardSeparable(v); });
             },
@@ -273,12 +291,14 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "apply",
             [](Circ& c, Array<T> a) {
+                const auto lock = LockObject(&c);
                 EachVolume(a.data(), a.size(), c.size, "CircularConvolution", [&](T* p) { c.ApplyCpu(p); });
             },
             release)
         .def(
             "apply",
             [](Circ& c, DeviceArray<T> a) {
+                const auto lock = LockObject(&c);
                 EachDeviceVolume(
                     a.data(), a.size(), c.size, "CircularConvolution", [&](DeviceVolume<T>& v) { c.ApplyGpu(v); });
             },
@@ -297,6 +317,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "apply",
             [](Lin& c, ConstArray<T> a, Array<T> out) {
+                const auto lock = LockObject(&c);
                 CheckSize(a, c.Size(), "LinearConvolution");
                 CheckSize(out, c.Size(), "LinearConvolution");
                 c.Apply(a.data(), out.data());
@@ -305,6 +326,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "apply_certainty",
             [](Lin& c, ConstArray<T> a, ConstArray<T> certainty, Array<T> out) {
+                const auto lock = LockObject(&c);
                 CheckSize(a, c.Size(), "LinearConvolution");
                 CheckSize(certainty, c.Size(), "LinearConvolution");
                 CheckSize(out, c.Size(), "LinearConvolution");
@@ -342,6 +364,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "compute",
             [](Snt& t, const Volume& v) {
+                const auto lock = LockObject(&t);
                 CheckSize(v, t.Size(), "SurfaceNormalTensor");
                 const SurfaceTensor r = t.Compute(v.data());
                 return std::array<double, 6> { r.xx, r.yy, r.zz, r.xy, r.xz, r.yz };
@@ -350,6 +373,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "densities",
             [](Snt& t, const Volume& v, Out<T> out) {
+                const auto lock = LockObject(&t);
                 CheckSize(v, t.Size(), "SurfaceNormalTensor");
                 CheckOut(out, 6 * t.Size(), "SurfaceNormalTensor");
                 t.Densities(v.data(), out.data());
@@ -393,6 +417,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "compute",
             [](Fields& self, const Volume& v, Out<T> out) {
+                const auto lock = LockObject(&self);
                 const Extent e = ExtentOf(v);
                 if (e.width * e.height * e.depth != self.Size()) {
                     throw std::invalid_argument("MinkowskiFields: the volume does not have the shape given at construction.");
@@ -404,6 +429,7 @@ void BindTyped(nb::module_& m, const char* suffix)
         .def(
             "compute",
             [](Fields& self, const Image& im, Out<T> out) {
+                const auto lock = LockObject(&self);
                 if (im.shape(0) * im.shape(1) != self.Size()) {
                     throw std::invalid_argument("MinkowskiFields: the image does not have the shape given at construction.");
                 }

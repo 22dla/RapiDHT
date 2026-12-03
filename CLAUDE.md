@@ -41,7 +41,7 @@ cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset w
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
-pip install ".[test]" && pytest          # 98 тестов: 67 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
+pip install ".[test]" && pytest          # 99 тестов: 68 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
 RAPIDHT_CUDA=1 pip install ".[test]"     # с GPU-путём для torch/CuPy на устройстве (своя папка build-python/cuda-*)
 # в окружении hno-porous (там torch с CUDA): RAPIDHT_CUDA=1 uv pip install --python .venv/bin/python ~/projects/RapiDHT
 ```
