@@ -278,8 +278,8 @@ TEST(EvenConvolution, FloatIsAccurate)
     const auto g = MakeEvenKernel(d);
     const auto expected = ReferenceCircularConvolution(f, g, d);
 
-    std::vector<float> data(f.begin(), f.end());
-    std::vector<float> kernel(g.begin(), g.end());
+    std::vector<float> data = CastVector<float>(f);
+    std::vector<float> kernel = CastVector<float>(g);
     EvenKernelConvolution<float> conv(e.width, e.height, e.depth);
     conv.SetKernel(kernel.data());
     conv.Apply(data.data());
@@ -455,11 +455,11 @@ template <typename T, typename Conv>
 void ExpectDeviceConvolution(Conv& conv, const std::vector<double>& f, const std::vector<double>& expected,
     double tolerance)
 {
-    std::vector<T> host(f.begin(), f.end());
+    std::vector<T> host = CastVector<T>(f);
     conv.Apply(host.data());
     ExpectClose(std::vector<double>(host.begin(), host.end()), expected, tolerance);
 
-    std::vector<T> resident(f.begin(), f.end());
+    std::vector<T> resident = CastVector<T>(f);
     DeviceVolume<T> volume(resident.size());
     volume.Upload(resident.data());
     conv.Apply(volume);
@@ -477,7 +477,7 @@ void ExpectDeviceConvolutionsMatchDefinition(double tolerance)
         {
             SCOPED_TRACE("any kernel");
             const auto g = MakeConvolutionKernel(d, false);
-            const std::vector<T> kernel(g.begin(), g.end());
+            const std::vector<T> kernel = CastVector<T>(g);
             CircularConvolution<T> conv(e.width, e.height, e.depth, Modes::GPUFactored);
             conv.SetKernel(kernel.data());
             ExpectDeviceConvolution<T>(conv, f, ReferenceCircularConvolution(f, g, d), tolerance);
@@ -485,7 +485,7 @@ void ExpectDeviceConvolutionsMatchDefinition(double tolerance)
         {
             SCOPED_TRACE("even kernel");
             const auto g = MakeRoughEvenKernel(d);
-            const std::vector<T> kernel(g.begin(), g.end());
+            const std::vector<T> kernel = CastVector<T>(g);
             EvenKernelConvolution<T> conv(e.width, e.height, e.depth, Modes::GPUFactored);
             conv.SetKernel(kernel.data());
             ExpectDeviceConvolution<T>(conv, f, ReferenceCircularConvolution(f, g, d), tolerance);
@@ -519,8 +519,8 @@ TEST(DeviceConvolution, AgreesWithCpuOnLargerVolume_GPU)
         SCOPED_TRACE(even ? "even kernel" : "any kernel");
         const auto g = MakeConvolutionKernel(d, even);
         std::vector<double> expected = f;
-        std::vector<float> actual(f.begin(), f.end());
-        const std::vector<float> kernel(g.begin(), g.end());
+        std::vector<float> actual = CastVector<float>(f);
+        const std::vector<float> kernel = CastVector<float>(g);
         if (even) {
             EvenKernelConvolution<double> cpu(W, H, D);
             cpu.SetKernel(g.data());
@@ -553,11 +553,11 @@ TEST(DeviceConvolution, BankMatchesDefinition_GPU)
 
         EvenKernelBank<float> bank(e.width, e.height, e.depth, Modes::GPUFactored);
         for (const auto& k : kernels) {
-            const std::vector<float> kf(k.begin(), k.end());
+            const std::vector<float> kf = CastVector<float>(k);
             bank.AddKernel(kf.data());
         }
         EXPECT_EQ(bank.KernelCount(), kernels.size());
-        const std::vector<float> field(f.begin(), f.end());
+        const std::vector<float> field = CastVector<float>(f);
         std::vector<float> out(kernels.size() * d.Total());
         bank.Apply(field.data(), out.data());
         for (size_t k = 0; k < kernels.size(); ++k) {
@@ -584,7 +584,7 @@ TEST(DeviceConvolution, FftModeMatchesDefinitionOnAnyExtent_GPU)
             CircularConvolution<double> conv(e.width, e.height, e.depth, Modes::GPUFFT);
             conv.SetKernel(any.data());
             ExpectDeviceConvolution<double>(conv, f, ReferenceCircularConvolution(f, any, d), 1e-11);
-            const std::vector<float> kf(any.begin(), any.end());
+            const std::vector<float> kf = CastVector<float>(any);
             CircularConvolution<float> convf(e.width, e.height, e.depth, Modes::GPUFFT);
             convf.SetKernel(kf.data());
             ExpectDeviceConvolution<float>(convf, f, ReferenceCircularConvolution(f, any, d), 2e-5);
@@ -597,10 +597,10 @@ TEST(DeviceConvolution, FftModeMatchesDefinitionOnAnyExtent_GPU)
         EvenKernelBank<float> bank(e.width, e.height, e.depth, Modes::GPUFFT);
         const std::vector<std::vector<double>> kernels = { MakeEvenKernel(d), even };
         for (const auto& k : kernels) {
-            const std::vector<float> kf(k.begin(), k.end());
+            const std::vector<float> kf = CastVector<float>(k);
             bank.AddKernel(kf.data());
         }
-        const std::vector<float> field(f.begin(), f.end());
+        const std::vector<float> field = CastVector<float>(f);
         std::vector<float> out(kernels.size() * d.Total());
         bank.Apply(field.data(), out.data());
         for (size_t k = 0; k < kernels.size(); ++k) {
@@ -621,7 +621,7 @@ TEST(DeviceConvolution, ResidentApplyNeedsDeviceModeAndKernel_GPU)
     EXPECT_THROW(gpu.Apply(volume), std::logic_error);
     const Dims d = Dims::Of(16, 8, 4);
     const auto g = MakeConvolutionKernel(d, false);
-    const std::vector<float> kernel(g.begin(), g.end());
+    const std::vector<float> kernel = CastVector<float>(g);
     gpu.SetKernel(kernel.data());
     DeviceVolume<float> wrong(16 * 8 * 2);
     EXPECT_THROW(gpu.Apply(wrong), std::invalid_argument);
@@ -725,13 +725,13 @@ template <typename T>
 std::vector<double> RunLinear(const LinearCase& c, Edges edges, const std::vector<double>& f,
     const std::vector<double>& g, Modes mode = Modes::CPU, const std::vector<double>* certainty = nullptr)
 {
-    const std::vector<T> kernel(g.begin(), g.end());
-    std::vector<T> data(f.begin(), f.end());
+    const std::vector<T> kernel = CastVector<T>(g);
+    std::vector<T> data = CastVector<T>(f);
     std::vector<T> out(data.size());
     LinearConvolution<T> conv(c.width, c.height, c.depth, c.kw, c.kh, c.kd, edges, mode);
     conv.SetKernel(kernel.data());
     if (certainty) {
-        const std::vector<T> cert(certainty->begin(), certainty->end());
+        const std::vector<T> cert = CastVector<T>(*certainty);
         conv.Apply(data.data(), cert.data(), out.data());
     } else {
         conv.Apply(data.data(), out.data());

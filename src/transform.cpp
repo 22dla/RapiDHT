@@ -370,6 +370,7 @@ void HartleyTransform<T>::InverseTransform(DeviceVolume<T>& volume)
 {
     PROFILE_FUNCTION();
 
+    // Without CUDA this throws, so there is nothing to do after it.
     ForwardTransform(volume);
 
 #ifdef RAPIDHT_WITH_CUDA
@@ -379,8 +380,6 @@ void HartleyTransform<T>::InverseTransform(DeviceVolume<T>& volume)
     const size_t count = volume.Size();
     ScaleOnDevice(static_cast<T*>(volume.DeviceData()), count,
         static_cast<T>(1.0 / static_cast<double>(count)));
-#else
-    ThrowGpuUnavailable();
 #endif
 }
 
@@ -670,11 +669,19 @@ void HartleyTransform<T>::InverseTransform(const T* in, U* out, IntegerOffset of
     InverseToIntegersOnHost(in, out, offset, saturated);
 }
 
-template class DeviceVolume<float>;
-template class DeviceVolume<double>;
-
+// DeviceVolume is instantiated in device_volume.cpp, next to its members. The
+// members of HartleyTransform are split over this file and the backends, and
+// each file instantiates the ones it defines; MSVC warns (C4661) about every
+// member this instantiation cannot see.
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4661)
+#endif
 template class HartleyTransform<float>;
 template class HartleyTransform<double>;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 template <typename T>
 Modes FastestGpuMode(size_t width, size_t height, size_t depth)

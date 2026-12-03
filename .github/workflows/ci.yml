@@ -53,13 +53,11 @@ jobs:
           - name: Linux / GCC
             os: ubuntu-latest
             werror: ON
-          # MSVC's /W4 flags a different set from GCC's -Wall -Wextra, and that
-          # set has never been looked at. Warnings are still printed here; make
-          # them errors once the backlog is known and cleared, rather than
-          # turning the Windows job red on a warning nobody has read.
+          # MSVC's /W4 flags a different set from GCC's -Wall -Wextra; that set
+          # was cleared in B-602 (2026-12-03), so it is held to /WX as well.
           - name: Windows / MSVC
             os: windows-latest
-            werror: OFF
+            werror: ON
 
     steps:
       - name: Check out the repository

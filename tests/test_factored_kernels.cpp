@@ -209,7 +209,7 @@ template <typename T>
 std::vector<double> RunTransform(
     const std::vector<double>& input, size_t W, size_t H, size_t D, Kernel kernel, size_t lanesOverride = 0)
 {
-    std::vector<T> v(input.begin(), input.end());
+    std::vector<T> v = CastVector<T>(input);
     if (reinterpret_cast<uintptr_t>(v.data()) % 16 != 0) {
         ADD_FAILURE() << "the vector paths need a 16-byte aligned buffer";
     }
@@ -560,7 +560,7 @@ template <typename T>
 std::vector<double> RunFusedTransform(
     const std::vector<double>& input, size_t W, size_t H, size_t D, size_t lanes, bool inPlace, bool fold)
 {
-    std::vector<T> v(input.begin(), input.end());
+    std::vector<T> v = CastVector<T>(input);
     const auto tx = MakeAxisTables<T>(W);
     const auto ty = MakeAxisTables<T>(H);
     const auto tz = MakeAxisTables<T>(D);
@@ -683,7 +683,7 @@ constexpr int kBigItems = 1024;
 template <typename T, int kItems, bool kFold, int kN, int kL>
 std::vector<double> RunAxisX(const std::vector<double>& input, size_t n, size_t lanes, size_t D)
 {
-    std::vector<T> v(input.begin(), input.end());
+    std::vector<T> v = CastVector<T>(input);
     const auto t = MakeAxisTables<T>(n);
     const size_t W = n, H = lanes;
     const int L = static_cast<int>(lanes);
@@ -721,7 +721,7 @@ void ExpectAxisSpecializationMatches(double tolerance)
 template <typename T, bool kInPlace, bool kFold, int kN, int kL>
 std::vector<double> RunFusedX(const std::vector<double>& input, size_t n, int lanes, size_t H, size_t D)
 {
-    std::vector<T> v(input.begin(), input.end());
+    std::vector<T> v = CastVector<T>(input);
     const auto t = MakeAxisTables<T>(n);
     const int groupsY = static_cast<int>(H / 2 + 1);
     const int groups = groupsY * static_cast<int>(D / 2 + 1);
@@ -800,8 +800,8 @@ std::vector<double> RunConvolution(const std::vector<double>& f, const std::vect
     for (double& v : spectrum) {
         v /= static_cast<double>(dims.Total());
     }
-    const std::vector<T> s(spectrum.begin(), spectrum.end());
-    std::vector<T> v(f.begin(), f.end());
+    const std::vector<T> s = CastVector<T>(spectrum);
+    std::vector<T> v = CastVector<T>(f);
     const auto tx = MakeAxisTables<T>(W);
     const auto ty = MakeAxisTables<T>(H);
     const auto tz = MakeAxisTables<T>(D);

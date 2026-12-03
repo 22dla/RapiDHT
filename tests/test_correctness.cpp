@@ -123,7 +123,7 @@ TEST(Correctness, FactoredMatchesReference_GPU)
         volume.Download(resident.data());
         ExpectClose(resident, expected, 1e-10);
 
-        std::vector<float> single(input.begin(), input.end());
+        std::vector<float> single = CastVector<float>(input);
         HartleyTransform<float> htf(e.width, e.height, e.depth, Modes::GPUFactored);
         htf.ForwardTransform(single.data());
         ExpectClose(std::vector<double>(single.begin(), single.end()), expected, 2e-5);
@@ -178,7 +178,7 @@ void ExpectFactoredFloatMatchesCpu(const Extent& e)
     const auto input = MakeNoise(dims.Total());
     const auto expected = Forward(input, e.width, e.height, e.depth, Modes::CPU);
 
-    const std::vector<float> single(input.begin(), input.end());
+    const std::vector<float> single = CastVector<float>(input);
     HartleyTransform<float> transform(e.width, e.height, e.depth, Modes::GPUFactored);
     DeviceVolume<float> volume(dims.Total());
     volume.Upload(single.data());
@@ -286,14 +286,14 @@ TEST(Correctness, ForwardMatchesReference_RFFT_1D_Float)
     for (size_t width : { size_t { 8 }, size_t { 64 }, size_t { 1024 } }) {
         SCOPED_TRACE("width " + std::to_string(width));
         const auto input = MakeSignal(width);
-        std::vector<float> data(input.begin(), input.end());
+        std::vector<float> data = CastVector<float>(input);
         HartleyTransform<float>(width, 0, 0, Modes::RFFT).ForwardTransform(data.data());
         ExpectClose(std::vector<double>(data.begin(), data.end()), ReferenceDht(input, Dims::Of(width, 0, 0)), 2e-6);
     }
     // Above the bit-reversal threshold, against the CPU path in float.
     const size_t width = size_t { 1 } << 17;
     const auto input = MakeSignal(width);
-    std::vector<float> rfft(input.begin(), input.end()), cpu = rfft;
+    std::vector<float> rfft = CastVector<float>(input), cpu = rfft;
     HartleyTransform<float>(width, 0, 0, Modes::RFFT).ForwardTransform(rfft.data());
     HartleyTransform<float>(width, 0, 0, Modes::CPU).ForwardTransform(cpu.data());
     ExpectClose(std::vector<double>(rfft.begin(), rfft.end()), std::vector<double>(cpu.begin(), cpu.end()), 1e-5);
@@ -665,7 +665,8 @@ void ExpectIntegerHostOverloads(Modes mode, double tolerance)
             EXPECT_EQ(saturated, 0u);
             const bool nearMean
                 = policy.kind == IntegerOffset::Kind::Mean || policy.kind == IntegerOffset::Kind::SampledMean;
-            if (std::is_same<T, float>::value && !nearMean) {
+            const bool offByOne = std::is_same<T, float>::value && !nearMean;
+            if (offByOne) {
                 // With an offset far from the mean (none, or 77 under a mean
                 // near 30500) float misses uint16 voxels by one on Modes::GPU:
                 // what the mean policies are for.
@@ -682,7 +683,7 @@ void ExpectIntegerHostOverloads(Modes mode, double tolerance)
         for (double& v : scaled) {
             v *= 3.0;
         }
-        const std::vector<T> tripled(scaled.begin(), scaled.end());
+        const std::vector<T> tripled = CastVector<T>(scaled);
         size_t above = 0;
         std::vector<U> expected(dims.Total());
         for (size_t i = 0; i < expected.size(); ++i) {
@@ -918,18 +919,18 @@ void ExpectFftMatchesDefinition(size_t width, size_t height, size_t depth, doubl
     auto asDouble = [](const std::vector<T>& v) { return std::vector<double>(v.begin(), v.end()); };
 
     HartleyTransform<T> ht(width, height, depth, Modes::GPUFFT);
-    std::vector<T> data(signal.begin(), signal.end());
+    std::vector<T> data = CastVector<T>(signal);
     ht.ForwardTransform(data.data());
     ExpectClose(asDouble(data), truth, tolerance);
     ht.InverseTransform(data.data());
     ExpectClose(asDouble(data), signal, tolerance);
-    data.assign(signal.begin(), signal.end());
+    data = CastVector<T>(signal);
     ht.ForwardSeparable(data.data());
     ExpectClose(asDouble(data), separableTruth, tolerance);
 
     // The same on a resident volume, with the same object.
     DeviceVolume<T> volume(dims.Total());
-    data.assign(signal.begin(), signal.end());
+    data = CastVector<T>(signal);
     volume.Upload(data.data());
     ht.ForwardTransform(volume);
     volume.Download(data.data());
@@ -973,7 +974,7 @@ TEST(Correctness, FftAgreesWithFactoredOnLargeExtentsAndIntegers_GPU)
     for (const auto& e : { std::array<size_t, 3> { 128, 64, 32 }, std::array<size_t, 3> { 1024, 512, 0 } }) {
         const size_t count = e[0] * e[1] * (e[2] == 0 ? 1 : e[2]);
         const auto signal = MakeSignal(count);
-        std::vector<float> a(signal.begin(), signal.end()), b = a;
+        std::vector<float> a = CastVector<float>(signal), b = a;
         HartleyTransform<float>(e[0], e[1], e[2], Modes::GPUFFT).ForwardTransform(a.data());
         HartleyTransform<float>(e[0], e[1], e[2], Modes::GPUFactored).ForwardTransform(b.data());
         ExpectClose(std::vector<double>(a.begin(), a.end()), std::vector<double>(b.begin(), b.end()), 2e-6);
@@ -1025,12 +1026,12 @@ void ExpectCpuMatchesDefinition(size_t width, size_t height, size_t depth, doubl
     auto asDouble = [](const std::vector<T>& v) { return std::vector<double>(v.begin(), v.end()); };
     HartleyTransform<T> ht(width, height, depth, Modes::CPU);
 
-    std::vector<T> data(signal.begin(), signal.end());
+    std::vector<T> data = CastVector<T>(signal);
     ht.ForwardTransform(data.data());
     ExpectClose(asDouble(data), ReferenceDht(signal, dims), tolerance);
     ht.InverseTransform(data.data());
     ExpectClose(asDouble(data), signal, tolerance);
-    data.assign(signal.begin(), signal.end());
+    data = CastVector<T>(signal);
     ht.ForwardSeparable(data.data());
     ExpectClose(asDouble(data), ReferenceSeparable(signal, dims), tolerance);
 }

@@ -272,7 +272,7 @@ void FactoredAlongAxis(std::vector<T>& v, const Dims& dims, int axis)
 template <typename T>
 std::vector<double> FusedTransform(const std::vector<double>& input, const Dims& dims)
 {
-    std::vector<T> v(input.begin(), input.end());
+    std::vector<T> v = CastVector<T>(input);
     FactoredAlongAxis(v, dims, 2);
     FactoredAlongAxis(v, dims, 1);
 
@@ -367,7 +367,7 @@ std::vector<TOut> InverseToIntegers(
     const std::vector<double>& spectrum, const Dims& dims, double offset, size_t& saturated)
 {
     const size_t N = dims.Total();
-    std::vector<T> v(spectrum.begin(), spectrum.end());
+    std::vector<T> v = CastVector<T>(spectrum);
     v[0] = static_cast<T>(spectrum[0] - offset * static_cast<double>(N));
     const T scale = static_cast<T>(1.0 / static_cast<double>(N));
     const T off = static_cast<T>(offset);
@@ -873,7 +873,7 @@ void ExpectWrappedMemoryWorksInPlace(size_t width, size_t height, size_t depth, 
     const Dims dims = Dims::Of(width, height, depth);
     const size_t count = dims.Total();
     const auto signal = MakeSignal(count);
-    std::vector<T> host(signal.begin(), signal.end());
+    std::vector<T> host = CastVector<T>(signal);
 
     T* memory = nullptr;
     ASSERT_EQ(cudaMalloc(&memory, count * sizeof(T)), cudaSuccess);
@@ -896,7 +896,7 @@ void ExpectWrappedMemoryWorksInPlace(size_t width, size_t height, size_t depth, 
         ExpectClose(std::vector<double>(got.begin(), got.end()), signal, tolerance);
 
         const auto kernel = MakeConvolutionKernel(dims, false);
-        const std::vector<T> kernelT(kernel.begin(), kernel.end());
+        const std::vector<T> kernelT = CastVector<T>(kernel);
         CircularConvolution<T> convolution(width, height, depth, Modes::GPUFactored);
         convolution.SetKernel(kernelT.data());
         convolution.Apply(moved);

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <vector>
 
 /*
@@ -163,6 +164,25 @@ inline std::vector<double> MakeSignal(size_t count)
         data[i] = std::sin(0.7 * t) + 0.3 * std::cos(2.1 * t) + 1.0;
     }
     return data;
+}
+
+/// Element-wise static_cast of `[first, last)`: narrowing a double reference to
+/// float is intended in the tests, and saying so keeps MSVC (C4244) quiet.
+template <typename T, typename It>
+std::vector<T> CastVector(It first, It last)
+{
+    std::vector<T> out;
+    out.reserve(static_cast<size_t>(std::distance(first, last)));
+    for (; first != last; ++first) {
+        out.push_back(static_cast<T>(*first));
+    }
+    return out;
+}
+
+template <typename T, typename U>
+std::vector<T> CastVector(const std::vector<U>& v)
+{
+    return CastVector<T>(v.begin(), v.end());
 }
 
 inline double MaxAbs(const std::vector<double>& v)

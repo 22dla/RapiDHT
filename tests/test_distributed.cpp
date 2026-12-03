@@ -114,7 +114,7 @@ std::vector<double> Distributed(
     for (int r = 0; r < size; ++r) {
         auto& slab = slabs[static_cast<size_t>(r)];
         const size_t z0 = layout.ZStart(r);
-        slab.assign(global.begin() + static_cast<std::ptrdiff_t>(z0 * w * h),
+        slab = CastVector<T>(global.begin() + static_cast<std::ptrdiff_t>(z0 * w * h),
             global.begin() + static_cast<std::ptrdiff_t>((z0 + layout.ZCount(r)) * w * h));
         threads.emplace_back([&, r] {
             try {
