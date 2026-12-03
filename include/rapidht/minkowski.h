@@ -142,6 +142,53 @@ template <typename T>
 void MinkowskiDensities(const uint8_t* volume, size_t width, size_t height, size_t depth, T* out,
     DensityCentring centring = DensityCentring::Voxel, EulerAdjacency adjacency = EulerAdjacency::Cube26);
 
+/**
+ * @brief The three Minkowski functionals of a body in 2D, in pixel units (R-3).
+ *
+ *  - area      A, pixel^2;
+ *  - perimeter P, pixel (the length of the boundary);
+ *  - euler     chi: components minus holes.
+ *
+ * The foreground is the union of closed unit squares, one per set pixel: with n_f
+ * squares, n_e edges and n_v vertices of that complex, A = n_f, P = 2 n_e - 4 n_f and
+ * chi = n_v - n_e + n_f, so the foreground is 8-connected and the background
+ * 4-connected, as in 3D. On a digitised smooth curve P is biased like S in 3D: for
+ * isotropic orientations about 4 / pi of the true length (a disc of radius r comes out
+ * near 8 r rather than 2 pi r). Used for 2D maps such as projected densities.
+ */
+struct MinkowskiValues2D {
+    double area = 0.0;
+    double perimeter = 0.0;
+    double euler = 0.0;
+};
+
+/**
+ * @brief Contribution of one lattice vertex, given the 4 pixels around it.
+ *
+ * The configuration index is sum_i 2^i s_i over the pixels at offsets (i & 1, i >> 1)
+ * along (width, height) from the vertex. A square is shared by 4 vertices, an edge by 2,
+ * so each counts 1/4 and 1/2 at every vertex it touches.
+ * @param configuration 0..15.
+ * @throws std::out_of_range for a larger value.
+ */
+MinkowskiValues2D MinkowskiConfigurationWeights2D(unsigned configuration);
+
+/**
+ * @brief Global Minkowski functionals of a binary image, idx = i + W * j.
+ * @param width, height At least 2 for Periodic, 1 for Empty.
+ */
+MinkowskiValues2D MinkowskiFunctionals2D(const uint8_t* image, size_t width, size_t height,
+    MinkowskiBoundary boundary = MinkowskiBoundary::Periodic);
+
+/**
+ * @brief Local densities of the three 2D functionals, periodic: three planes of Width*Height
+ *        values (area, perimeter, Euler characteristic), each summing to the periodic global
+ *        value; centring as for MinkowskiDensities (Voxel: the mean of the 4 corners).
+ */
+template <typename T>
+void MinkowskiDensities2D(const uint8_t* image, size_t width, size_t height, T* out,
+    DensityCentring centring = DensityCentring::Voxel);
+
 /// @brief Shape of the window over which the local functionals are taken.
 enum class WindowShape {
     /// 1 at the voxels whose centre lies within the radius, 0 elsewhere. The radius must be
@@ -176,9 +223,13 @@ enum class WindowNormalisation {
  * window and voxel centring every field commutes with the symmetries of the voxel grid,
  * the central inversion included.
  *
- * Output layout: 4 * K fields of Size() values, functional-major,
+ * Output layout: FieldCount() = 4 * K fields of Size() values, functional-major,
  * out[(f * K + s) * Size() + n] for functional f (volume, surface, mean curvature,
  * Euler characteristic) and window s, in the order of the radii.
+ *
+ * With depth 0 the image is 2D (R-3): the three densities of MinkowskiDensities2D (area,
+ * perimeter, Euler characteristic) on 2D windows, FieldCount() = 3 * K; the adjacency
+ * argument does not apply.
  *
  * Usage:
  * @code
@@ -200,7 +251,10 @@ public:
     void Compute(const uint8_t* volume, T* out);
 
     size_t ScaleCount() const noexcept { return _windowWeights.size(); }
-    size_t FieldCount() const noexcept { return 4 * ScaleCount(); }
+    size_t FieldCount() const noexcept { return Functionals() * ScaleCount(); }
+
+    /// @brief 4 in 3D, 3 in 2D (depth 0).
+    size_t Functionals() const noexcept { return _depth == 0 ? 3 : 4; }
     size_t Size() const noexcept { return _size; }
 
     /// @brief Total weight of window s (the voxel count, for a Ball).

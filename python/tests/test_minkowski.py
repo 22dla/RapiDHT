@@ -147,7 +147,7 @@ def test_any_nonzero_is_foreground():
 
 def test_errors_are_python_exceptions():
     with pytest.raises(ValueError):
-        rapidht.minkowski_functionals(np.zeros((8, 8), bool))
+        rapidht.minkowski_functionals(np.zeros(8, bool))  # 1D: neither an image nor a volume
     assert rapidht.MinkowskiFields((12, 10, 6), (2.0,))(np.ones((12, 10, 6), bool)).shape == (4, 1, 12, 10, 6)
     with pytest.raises(ValueError):
         rapidht.MinkowskiFields((16, 16, 16), (8.0,))  # ball does not fit
@@ -235,3 +235,32 @@ def test_kuhn14_euler_matches_freudenthal_count_and_is_self_complementary(seed):
     assert d[3].sum() == pytest.approx(mf["euler"], abs=1e-9)
     with pytest.raises(ValueError):
         rapidht.minkowski_functionals(v, adjacency="18")
+
+
+def cells_2d(img):
+    """Area, perimeter and chi of the union of closed pixels on the torus, by counting cells with rolls."""
+    a = img.astype(bool)
+    faces = a.sum()
+    # edge between pixels (j, i) and (j - 1, i) along axis 0, and (j, i) and (j, i - 1) along axis 1
+    edges = (a | np.roll(a, 1, axis=0)).sum() + (a | np.roll(a, 1, axis=1)).sum()
+    vertices = (a | np.roll(a, 1, 0) | np.roll(a, 1, 1) | np.roll(np.roll(a, 1, 0), 1, 1)).sum()
+    return faces, 2 * edges - 4 * faces, vertices - edges + faces
+
+
+def test_2d_functionals_densities_and_fields_match_numpy():
+    rng = np.random.default_rng(5)
+    img = rng.random((24, 18)) < 0.4
+    area, perimeter, euler = cells_2d(img)
+    m = rapidht.minkowski_functionals(img)
+    assert (m["area"], m["perimeter"], m["euler"]) == pytest.approx((area, perimeter, euler))
+    d = rapidht.minkowski_densities(img, dtype=np.float64)
+    assert d.shape == (3, 24, 18)
+    assert d.sum(axis=(1, 2)) == pytest.approx([area, perimeter, euler])
+    # Fields: the density convolved with a ball window, periodic, through numpy's FFT.
+    mf = rapidht.MinkowskiFields(img.shape, radii=(2.0, 4.0), normalisation="sum", dtype=np.float64)
+    f = mf(img)
+    assert f.shape == (3, 2, 24, 18)
+    for s, r in enumerate((2.0, 4.0)):
+        ball = rapidht.make_window((1, 24, 18), "ball", r)[0]
+        want = np.real(np.fft.ifft2(np.fft.fft2(d) * np.fft.fft2(ball)))
+        assert np.allclose(f[:, s], want, atol=1e-9)

@@ -37,11 +37,11 @@ cmake --preset cpu && cmake --build --preset cpu -j && ctest --preset cpu
 # ноутбук (Windows)
 cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset windows-cpu
 ```
-Ожидается 174 теста; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 166; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 170), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
+Ожидается 178 тестов; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 170; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 174), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
-pip install ".[test]" && pytest          # 97 тестов: 66 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
+pip install ".[test]" && pytest          # 98 тестов: 67 на CPU (без torch один пропускается) и 31 GPU в test_cuda.py
 RAPIDHT_CUDA=1 pip install ".[test]"     # с GPU-путём для torch/CuPy на устройстве (своя папка build-python/cuda-*)
 # в окружении hno-porous (там torch с CUDA): RAPIDHT_CUDA=1 uv pip install --python .venv/bin/python ~/projects/RapiDHT
 ```

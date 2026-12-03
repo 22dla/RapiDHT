@@ -301,6 +301,157 @@ void MinkowskiDensities(const uint8_t* volume, size_t width, size_t height, size
     }
 }
 
+/* --------------------------------- 2D (R-3) --------------------------------- */
+
+namespace {
+
+/// The 2D weights from the counts of the square complex, as Derive does in 3D.
+MinkowskiValues2D Derive2D(unsigned configuration)
+{
+    auto set = [configuration](int x, int y) { return (configuration >> (x | (y << 1))) & 1u; };
+    int squares = 0;
+    for (int bit = 0; bit < 4; ++bit) {
+        squares += static_cast<int>((configuration >> bit) & 1u);
+    }
+    int edges = 0; // half edges at the vertex: along each axis on each side, present if a pixel beside it is
+    for (int axis = 0; axis < 2; ++axis) {
+        for (int side = 0; side < 2; ++side) {
+            const unsigned a = axis == 0 ? set(side, 0) : set(0, side);
+            const unsigned b = axis == 0 ? set(side, 1) : set(1, side);
+            edges += static_cast<int>(a | b);
+        }
+    }
+    const double f = squares / 4.0;
+    const double e = edges / 2.0;
+    const double vertex = configuration != 0 ? 1.0 : 0.0;
+    return { f, 2.0 * e - 4.0 * f, vertex - e + f };
+}
+
+const std::array<MinkowskiValues2D, 16>& Table2D()
+{
+    static const std::array<MinkowskiValues2D, 16> t = [] {
+        std::array<MinkowskiValues2D, 16> table {};
+        for (unsigned n = 0; n < 16; ++n) {
+            table[n] = Derive2D(n);
+        }
+        return table;
+    }();
+    return t;
+}
+
+void CheckImage(const uint8_t* image, size_t width, size_t height, size_t minimum, const char* caller)
+{
+    if (image == nullptr) {
+        throw std::invalid_argument(std::string(caller) + ": the pointer to image is null.");
+    }
+    if (width < minimum || height < minimum) {
+        throw std::invalid_argument(std::string(caller) + ": both extents must be at least " + std::to_string(minimum)
+                                    + " (this is a 2D routine).");
+    }
+}
+
+/// Configuration index at vertex (i, j) of the periodic lattice: pixels i..i+1, j..j+1, wrapped.
+unsigned PeriodicConfiguration2D(const uint8_t* image, size_t W, size_t H, size_t i, size_t j)
+{
+    const size_t xs[2] = { i, i + 1 == W ? 0 : i + 1 };
+    const size_t ys[2] = { j, j + 1 == H ? 0 : j + 1 };
+    unsigned index = 0;
+    for (int bit = 0; bit < 4; ++bit) {
+        index |= static_cast<unsigned>(image[xs[bit & 1] + W * ys[bit >> 1]] != 0) << bit;
+    }
+    return index;
+}
+
+} // namespace
+
+MinkowskiValues2D MinkowskiConfigurationWeights2D(unsigned configuration)
+{
+    if (configuration > 15) {
+        throw std::out_of_range("MinkowskiConfigurationWeights2D: the configuration index must be 0..15.");
+    }
+    return Table2D()[configuration];
+}
+
+MinkowskiValues2D MinkowskiFunctionals2D(const uint8_t* image, size_t width, size_t height, MinkowskiBoundary boundary)
+{
+    PROFILE_FUNCTION();
+    const auto& table = Table2D();
+    const size_t W = width;
+    const size_t H = height;
+    std::array<long long, 16> histogram {};
+    if (boundary == MinkowskiBoundary::Periodic) {
+        CheckImage(image, W, H, 2, "MinkowskiFunctionals2D");
+        for (size_t j = 0; j < H; ++j) {
+            for (size_t i = 0; i < W; ++i) {
+                ++histogram[PeriodicConfiguration2D(image, W, H, i, j)];
+            }
+        }
+    } else {
+        CheckImage(image, W, H, 1, "MinkowskiFunctionals2D");
+        auto at = [&](long long i, long long j) -> unsigned {
+            if (i < 0 || j < 0 || i >= static_cast<long long>(W) || j >= static_cast<long long>(H)) {
+                return 0;
+            }
+            return image[static_cast<size_t>(i) + W * static_cast<size_t>(j)] != 0;
+        };
+        for (long long j = -1; j < static_cast<long long>(H); ++j) {
+            for (long long i = -1; i < static_cast<long long>(W); ++i) {
+                ++histogram[at(i, j) | (at(i + 1, j) << 1) | (at(i, j + 1) << 2) | (at(i + 1, j + 1) << 3)];
+            }
+        }
+    }
+    MinkowskiValues2D sum;
+    for (unsigned n = 0; n < 16; ++n) {
+        const double count = static_cast<double>(histogram[n]);
+        sum.area += count * table[n].area;
+        sum.perimeter += count * table[n].perimeter;
+        sum.euler += count * table[n].euler;
+    }
+    return sum;
+}
+
+template <typename T>
+void MinkowskiDensities2D(const uint8_t* image, size_t width, size_t height, T* out, DensityCentring centring)
+{
+    PROFILE_FUNCTION();
+    CheckImage(image, width, height, 2, "MinkowskiDensities2D");
+    if (out == nullptr) {
+        throw std::invalid_argument("MinkowskiDensities2D: the pointer to out is null.");
+    }
+    const auto& table = Table2D();
+    const size_t W = width;
+    const size_t H = height;
+    const size_t plane = W * H;
+    const long long rows = static_cast<long long>(H);
+#pragma omp parallel for
+    for (long long jj = 0; jj < rows; ++jj) {
+        const size_t j = static_cast<size_t>(jj);
+        for (size_t i = 0; i < W; ++i) {
+            MinkowskiValues2D s;
+            if (centring == DensityCentring::Vertex) {
+                s = table[PeriodicConfiguration2D(image, W, H, i, j)];
+            } else {
+                // Pixel (i, j) has corners at vertices i-1..i, j-1..j of the Vertex layout.
+                const size_t is[2] = { i == 0 ? W - 1 : i - 1, i };
+                const size_t js[2] = { j == 0 ? H - 1 : j - 1, j };
+                for (int corner = 0; corner < 4; ++corner) {
+                    const MinkowskiValues2D& w = table[PeriodicConfiguration2D(image, W, H, is[corner & 1], js[corner >> 1])];
+                    s.area += w.area / 4.0;
+                    s.perimeter += w.perimeter / 4.0;
+                    s.euler += w.euler / 4.0;
+                }
+            }
+            const size_t n = i + W * j;
+            out[n] = static_cast<T>(s.area);
+            out[n + plane] = static_cast<T>(s.perimeter);
+            out[n + 2 * plane] = static_cast<T>(s.euler);
+        }
+    }
+}
+
+template void MinkowskiDensities2D<float>(const uint8_t*, size_t, size_t, float*, DensityCentring);
+template void MinkowskiDensities2D<double>(const uint8_t*, size_t, size_t, double*, DensityCentring);
+
 template void MinkowskiDensities<float>(
     const uint8_t*, size_t, size_t, size_t, float*, DensityCentring, EulerAdjacency);
 template void MinkowskiDensities<double>(
@@ -383,7 +534,7 @@ MinkowskiFields<T>::MinkowskiFields(size_t width, size_t height, size_t depth, W
     _width(width),
     _height(height),
     _depth(depth),
-    _size(width * height * depth),
+    _size(width * height * AtLeastOne(depth)),
     _normalisation(normalisation),
     _adjacency(adjacency),
     _bank(width, height, depth, Modes::CPU)
@@ -410,11 +561,16 @@ void MinkowskiFields<T>::Compute(const uint8_t* volume, T* out)
     if (out == nullptr) {
         throw std::invalid_argument("MinkowskiFields::Compute: the pointer to out is null.");
     }
-    _densities.resize(4 * _size);
-    MinkowskiDensities(volume, _width, _height, _depth, _densities.data(), DensityCentring::Voxel, _adjacency);
+    const size_t F = Functionals();
+    _densities.resize(F * _size);
+    if (_depth == 0) {
+        MinkowskiDensities2D(volume, _width, _height, _densities.data(), DensityCentring::Voxel);
+    } else {
+        MinkowskiDensities(volume, _width, _height, _depth, _densities.data(), DensityCentring::Voxel, _adjacency);
+    }
 
     const size_t K = ScaleCount();
-    for (size_t f = 0; f < 4; ++f) {
+    for (size_t f = 0; f < F; ++f) {
         T* block = out + f * K * _size;
         _bank.Apply(_densities.data() + f * _size, block);
         if (_normalisation == WindowNormalisation::Mean) {

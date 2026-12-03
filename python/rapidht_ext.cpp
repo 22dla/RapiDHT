@@ -47,6 +47,7 @@ using namespace RapiDHT;
 namespace {
 
 using Volume = nb::ndarray<const uint8_t, nb::ndim<3>, nb::c_contig, nb::device::cpu>;
+using Image = nb::ndarray<const uint8_t, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
 template <typename T>
 using Out = nb::ndarray<T, nb::c_contig, nb::device::cpu>;
 
@@ -372,6 +373,14 @@ void BindTyped(nb::module_& m, const char* suffix)
             std::copy(w.begin(), w.end(), out.data());
         });
 
+    m.def((std::string("_densities2d_") + suffix).c_str(),
+        [](const Image& im, Out<T> out, bool voxel) {
+            const size_t w = im.shape(1), h = im.shape(0);
+            CheckOut(out, 3 * w * h, "minkowski_densities");
+            MinkowskiDensities2D<T>(im.data(), w, h, out.data(), voxel ? DensityCentring::Voxel : DensityCentring::Vertex);
+        },
+        nb::call_guard<nb::gil_scoped_release>());
+
     using Fields = MinkowskiFields<T>;
     nb::class_<Fields>(m, (std::string("_MinkowskiFields_") + suffix).c_str())
         .def(
@@ -392,6 +401,16 @@ void BindTyped(nb::module_& m, const char* suffix)
                 self.Compute(v.data(), out.data());
             },
             nb::call_guard<nb::gil_scoped_release>())
+        .def(
+            "compute",
+            [](Fields& self, const Image& im, Out<T> out) {
+                if (im.shape(0) * im.shape(1) != self.Size()) {
+                    throw std::invalid_argument("MinkowskiFields: the image does not have the shape given at construction.");
+                }
+                CheckOut(out, self.FieldCount() * self.Size(), "MinkowskiFields");
+                self.Compute(im.data(), out.data());
+            },
+            nb::call_guard<nb::gil_scoped_release>())
         .def("window_weight", &Fields::WindowWeight)
         .def_prop_ro("scale_count", &Fields::ScaleCount);
 }
@@ -407,6 +426,20 @@ NB_MODULE(_rapidht, m)
     m.def("configuration_weights", [](unsigned n, bool kuhn) {
         const MinkowskiValues w = MinkowskiConfigurationWeights(n, Adjacency(kuhn));
         return std::vector<double> { w.volume, w.surface, w.meanCurvature, w.euler };
+    });
+
+    m.def("minkowski_functionals_2d", [](const Image& im, bool periodic) {
+        MinkowskiValues2D r;
+        {
+            nb::gil_scoped_release release;
+            r = MinkowskiFunctionals2D(im.data(), im.shape(1), im.shape(0),
+                periodic ? MinkowskiBoundary::Periodic : MinkowskiBoundary::Empty);
+        }
+        nb::dict d;
+        d["area"] = r.area;
+        d["perimeter"] = r.perimeter;
+        d["euler"] = r.euler;
+        return d;
     });
 
     m.def(

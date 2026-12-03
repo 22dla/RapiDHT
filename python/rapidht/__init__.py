@@ -86,10 +86,10 @@ FUNCTIONALS = ("volume", "surface", "mean_curvature", "euler")
 _TYPED = {np.dtype(np.float32): "f32", np.dtype(np.float64): "f64"}
 
 
-def _volume(volume) -> np.ndarray:
+def _volume(volume, ndims=(3,)) -> np.ndarray:
     a = np.asarray(volume)
-    if a.ndim != 3:
-        raise ValueError(f"expected a 3D volume, got shape {a.shape}")
+    if a.ndim not in ndims:
+        raise ValueError(f"expected a {' or '.join(f'{n}D' for n in ndims)} array, got shape {a.shape}")
     if a.dtype == np.bool_:
         a = a.view(np.uint8)
     elif a.dtype != np.uint8:
@@ -129,21 +129,33 @@ def configuration_weights(adjacency: str = "cube26") -> np.ndarray:
 
 
 def minkowski_functionals(volume, boundary: str = "periodic", adjacency: str = "cube26") -> dict[str, float]:
-    """Global functionals; boundary 'periodic' (per period cell) or 'empty' (background outside)."""
+    """Global functionals; boundary 'periodic' (per period cell) or 'empty' (background outside).
+
+    3D: volume, surface, mean_curvature, euler. 2D (an image, R-3): area, perimeter, euler of the
+    union of closed pixels (foreground 8-connected); adjacency applies to 3D only.
+    """
     _choice(boundary, ("periodic", "empty"), "boundary")
-    return _rapidht.minkowski_functionals(_volume(volume), boundary == "periodic", _kuhn(adjacency))
+    v = _volume(volume, (2, 3))
+    if v.ndim == 2:
+        return _rapidht.minkowski_functionals_2d(v, boundary == "periodic")
+    return _rapidht.minkowski_functionals(v, boundary == "periodic", _kuhn(adjacency))
 
 
 def minkowski_densities(
     volume, centring: str = "voxel", dtype=np.float32, adjacency: str = "cube26"
 ) -> np.ndarray:
-    """(4, *shape) local densities; each plane sums to the periodic global functional.
+    """(4, *shape) local densities, (3, *shape) for an image; each plane sums to the periodic
+    global functional.
 
     centring 'voxel': mean of the 8 corner contributions of each voxel (symmetric);
     'vertex': the contribution of the corner at index + 1/2 (raw, half a voxel off).
     """
     _choice(centring, ("voxel", "vertex"), "centring")
-    v = _volume(volume)
+    v = _volume(volume, (2, 3))
+    if v.ndim == 2:
+        out = np.empty((3, *v.shape), dtype=dtype)
+        getattr(_rapidht, "_densities2d_" + _suffix(dtype))(v, out, centring == "voxel")
+        return out
     out = np.empty((4, *v.shape), dtype=dtype)
     getattr(_rapidht, "_densities_" + _suffix(dtype))(v, out, centring == "voxel", _kuhn(adjacency))
     return out
@@ -166,7 +178,8 @@ class MinkowskiFields:
     """Local Minkowski functionals over a bank of windows, periodic boundary.
 
     MinkowskiFields(shape, radii, window='ball'|'gaussian', normalisation='mean'|'sum',
-    dtype=float32, adjacency='cube26'|'kuhn14'). Calling it on a volume of that shape returns (4, len(radii), *shape):
+    dtype=float32, adjacency='cube26'|'kuhn14'). Calling it on a volume of that shape returns (4, len(radii), *shape)
+    -- for a 2D shape (an image, R-3), (3, len(radii), *shape): area, perimeter, Euler characteristic --:
     functional (FUNCTIONALS order), window, voxel. 'sum' gives the functionals of the part
     of the body inside each window; 'mean' divides by the window weight (local volume
     fraction, surface per voxel, ...), comparable across window sizes.
@@ -186,17 +199,16 @@ class MinkowskiFields:
         _choice(window, ("ball", "gaussian"), "window")
         _choice(normalisation, ("mean", "sum"), "normalisation")
         self.shape = tuple(int(s) for s in shape)
-        if len(self.shape) != 3:
-            raise ValueError(f"expected a 3D shape, got {self.shape}")
+        if len(self.shape) not in (2, 3):
+            raise ValueError(f"expected a 2D or 3D shape, got {self.shape}")
         self.radii = tuple(float(r) for r in radii)
         self.window = window
         self.normalisation = normalisation
         self.dtype = np.dtype(dtype)
         cls = getattr(_rapidht, "_MinkowskiFields_" + _suffix(dtype))
         self.adjacency = adjacency
-        self._impl = cls(
-            *self.shape, window == "gaussian", list(self.radii), normalisation == "mean", _kuhn(adjacency)
-        )
+        extent = self.shape if len(self.shape) == 3 else (0, *self.shape)  # (n0, n1, n2); 0 depth = 2D
+        self._impl = cls(*extent, window == "gaussian", list(self.radii), normalisation == "mean", _kuhn(adjacency))
 
     @property
     def window_weights(self) -> np.ndarray:
@@ -204,10 +216,10 @@ class MinkowskiFields:
         return np.array([self._impl.window_weight(s) for s in range(len(self.radii))])
 
     def __call__(self, volume) -> np.ndarray:
-        v = _volume(volume)
+        v = _volume(volume, (len(self.shape),))
         if v.shape != self.shape:
             raise ValueError(f"volume shape {v.shape} differs from {self.shape} given at construction")
-        out = np.empty((4, len(self.radii), *self.shape), dtype=self.dtype)
+        out = np.empty((4 if v.ndim == 3 else 3, len(self.radii), *self.shape), dtype=self.dtype)
         self._impl.compute(v, out)
         return out
 

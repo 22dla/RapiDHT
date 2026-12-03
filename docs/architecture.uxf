@@ -751,8 +751,8 @@ bg=#FFFFFF</panel_attributes>
     <panel_attributes>«header» minkowski.h — binary volumes, CPU
 --
 +MinkowskiFunctionals, MinkowskiDensities
-  2×2×2 configurations, union of closed cubes
-+MinkowskiFields&lt;T&gt; — densities × EvenKernelBank
+  2×2×2 configurations, union of closed cubes; …2D: 2×2, squares (R-3)
++MinkowskiFields&lt;T&gt; — densities × EvenKernelBank; depth 0 = 2D
 +MakeWindow(Ball | Gaussian)
 --
 *SurfaceNormalTensor&lt;T&gt;* (B-205)

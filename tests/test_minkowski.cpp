@@ -977,3 +977,201 @@ TEST(EulerKuhn14, DensitiesAndFieldsCarryTheAdjacency)
     }
     EXPECT_NEAR(field, mf.WindowWeight(0) * Euler14(vol), 1e-6 * std::max(1.0, std::fabs(field)));
 }
+
+// ---------------------------------------------------------------------------
+// 2D functionals (R-3): area, perimeter and Euler characteristic of images
+// ---------------------------------------------------------------------------
+
+namespace {
+
+std::vector<uint8_t> RandomImage(size_t w, size_t h, double p, unsigned seed)
+{
+    std::mt19937 rng(seed);
+    std::bernoulli_distribution set(p);
+    std::vector<uint8_t> img(w * h);
+    for (auto& v : img) {
+        v = set(rng) ? 1 : 0;
+    }
+    return img;
+}
+
+/// The cells of the union of closed squares, counted directly: an independent oracle.
+MinkowskiValues2D CountCells2D(const std::vector<uint8_t>& img, size_t W, size_t H, bool periodic)
+{
+    // Pixel (i, j) covers [i, i+1] x [j, j+1]. Lattice points and unit edges are indexed by
+    // their lower-left point; without periodicity the lattice runs one further.
+    auto pixel = [&](long long i, long long j) -> bool {
+        if (periodic) {
+            i = (i % static_cast<long long>(W) + static_cast<long long>(W)) % static_cast<long long>(W);
+            j = (j % static_cast<long long>(H) + static_cast<long long>(H)) % static_cast<long long>(H);
+        } else if (i < 0 || j < 0 || i >= static_cast<long long>(W) || j >= static_cast<long long>(H)) {
+            return false;
+        }
+        return img[static_cast<size_t>(i) + W * static_cast<size_t>(j)] != 0;
+    };
+    const long long nx = static_cast<long long>(periodic ? W : W + 1);
+    const long long ny = static_cast<long long>(periodic ? H : H + 1);
+    double faces = 0, edges = 0, vertices = 0;
+    for (long long j = 0; j < static_cast<long long>(H); ++j) {
+        for (long long i = 0; i < static_cast<long long>(W); ++i) {
+            faces += pixel(i, j) ? 1 : 0;
+        }
+    }
+    for (long long j = 0; j < ny; ++j) {
+        for (long long i = 0; i < nx; ++i) {
+            vertices += (pixel(i - 1, j - 1) || pixel(i, j - 1) || pixel(i - 1, j) || pixel(i, j)) ? 1 : 0;
+            if (periodic || i < nx - 1) { // edge (i, j) - (i + 1, j), between pixels (i, j - 1) and (i, j)
+                edges += (pixel(i, j - 1) || pixel(i, j)) ? 1 : 0;
+            }
+            if (periodic || j < ny - 1) { // edge (i, j) - (i, j + 1), between pixels (i - 1, j) and (i, j)
+                edges += (pixel(i - 1, j) || pixel(i, j)) ? 1 : 0;
+            }
+        }
+    }
+    return { faces, 2 * edges - 4 * faces, vertices - edges + faces };
+}
+
+std::vector<uint8_t> Disc(size_t n, double cx, double cy, double r)
+{
+    std::vector<uint8_t> img(n * n);
+    for (size_t j = 0; j < n; ++j) {
+        for (size_t i = 0; i < n; ++i) {
+            const double x = i + 0.5 - cx, y = j + 0.5 - cy;
+            img[i + n * j] = x * x + y * y <= r * r ? 1 : 0;
+        }
+    }
+    return img;
+}
+
+} // namespace
+
+TEST(Minkowski2D, MatchesCellCountsOnRandomImages)
+{
+    for (const auto& [w, h, p] : { std::tuple { 12u, 7u, 0.3 }, std::tuple { 5u, 16u, 0.5 }, std::tuple { 9u, 9u, 0.7 } }) {
+        for (unsigned seed = 0; seed < 4; ++seed) {
+            const auto img = RandomImage(w, h, p, seed);
+            for (const bool periodic : { true, false }) {
+                const auto got = MinkowskiFunctionals2D(
+                    img.data(), w, h, periodic ? MinkowskiBoundary::Periodic : MinkowskiBoundary::Empty);
+                const auto want = CountCells2D(img, w, h, periodic);
+                EXPECT_DOUBLE_EQ(got.area, want.area);
+                EXPECT_NEAR(got.perimeter, want.perimeter, 1e-9);
+                EXPECT_NEAR(got.euler, want.euler, 1e-9);
+            }
+        }
+    }
+}
+
+TEST(Minkowski2D, AnalyticShapes)
+{
+    const size_t n = 64;
+    // One pixel; two pixels touching at a corner are one component (8-connected).
+    std::vector<uint8_t> img(n * n, 0);
+    img[10 + n * 10] = 1;
+    auto m = MinkowskiFunctionals2D(img.data(), n, n);
+    EXPECT_DOUBLE_EQ(m.area, 1);
+    EXPECT_DOUBLE_EQ(m.perimeter, 4);
+    EXPECT_DOUBLE_EQ(m.euler, 1);
+    img[11 + n * 11] = 1;
+    m = MinkowskiFunctionals2D(img.data(), n, n);
+    EXPECT_DOUBLE_EQ(m.euler, 1);
+    EXPECT_DOUBLE_EQ(m.perimeter, 8);
+    // A disc of radius 20: chi 1, area the pixel count, perimeter near 8 r (staircase).
+    const auto disc = Disc(n, 32, 32, 20);
+    m = MinkowskiFunctionals2D(disc.data(), n, n);
+    double count = 0;
+    for (auto v : disc) {
+        count += v;
+    }
+    EXPECT_DOUBLE_EQ(m.area, count);
+    EXPECT_DOUBLE_EQ(m.euler, 1);
+    EXPECT_NEAR(m.perimeter / (8 * 20), 1.0, 0.03);
+    // An annulus: chi 0; two discs: chi 2.
+    auto ring = disc;
+    const auto hole = Disc(n, 32, 32, 8);
+    for (size_t k = 0; k < ring.size(); ++k) {
+        ring[k] &= static_cast<uint8_t>(!hole[k]);
+    }
+    EXPECT_DOUBLE_EQ(MinkowskiFunctionals2D(ring.data(), n, n).euler, 0);
+    auto two = Disc(n, 16, 16, 6);
+    const auto other = Disc(n, 46, 46, 6);
+    for (size_t k = 0; k < two.size(); ++k) {
+        two[k] |= other[k];
+    }
+    EXPECT_DOUBLE_EQ(MinkowskiFunctionals2D(two.data(), n, n).euler, 2);
+    // A periodic stripe is a cylinder on the torus: chi 0, perimeter twice its length.
+    std::vector<uint8_t> stripe(n * n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        stripe[i + n * 5] = stripe[i + n * 6] = 1;
+    }
+    m = MinkowskiFunctionals2D(stripe.data(), n, n);
+    EXPECT_DOUBLE_EQ(m.euler, 0);
+    EXPECT_DOUBLE_EQ(m.perimeter, 2.0 * n);
+    EXPECT_THROW(MinkowskiConfigurationWeights2D(16), std::out_of_range);
+    EXPECT_THROW(MinkowskiFunctionals2D(nullptr, n, n), std::invalid_argument);
+}
+
+TEST(Minkowski2D, DensitiesSumToTheGlobalValuesInBothCentrings)
+{
+    const size_t w = 20, h = 12;
+    const auto img = RandomImage(w, h, 0.45, 7);
+    const auto g = MinkowskiFunctionals2D(img.data(), w, h);
+    for (const auto centring : { DensityCentring::Vertex, DensityCentring::Voxel }) {
+        std::vector<double> d(3 * w * h);
+        MinkowskiDensities2D(img.data(), w, h, d.data(), centring);
+        double sums[3] = { 0, 0, 0 };
+        for (size_t f = 0; f < 3; ++f) {
+            for (size_t n = 0; n < w * h; ++n) {
+                sums[f] += d[f * w * h + n];
+            }
+        }
+        EXPECT_NEAR(sums[0], g.area, 1e-9);
+        EXPECT_NEAR(sums[1], g.perimeter, 1e-9);
+        EXPECT_NEAR(sums[2], g.euler, 1e-9);
+    }
+}
+
+TEST(Minkowski2D, FieldsMatchADirectWindowSum)
+{
+    // MinkowskiFields with depth 0: each field is the window sum of the voxel-centred
+    // density, checked by direct summation over a ball, on a rectangle that is not a
+    // power of two (B-005), float and double.
+    const size_t w = 24, h = 18;
+    const auto img = RandomImage(w, h, 0.4, 3);
+    std::vector<double> d(3 * w * h);
+    MinkowskiDensities2D(img.data(), w, h, d.data());
+    const std::vector<double> radii = { 2.0, 4.5 };
+    MinkowskiFields<double> mf(w, h, 0, WindowShape::Ball, radii, WindowNormalisation::Sum);
+    MinkowskiFields<float> mff(w, h, 0, WindowShape::Ball, radii, WindowNormalisation::Sum);
+    ASSERT_EQ(mf.FieldCount(), 6u);
+    ASSERT_EQ(mf.Size(), w * h);
+    std::vector<double> out(mf.FieldCount() * mf.Size());
+    std::vector<float> outf(mff.FieldCount() * mff.Size());
+    mf.Compute(img.data(), out.data());
+    mff.Compute(img.data(), outf.data());
+    for (size_t s = 0; s < radii.size(); ++s) {
+        const double r = radii[s];
+        for (size_t j = 0; j < h; ++j) {
+            for (size_t i = 0; i < w; ++i) {
+                double want[3] = { 0, 0, 0 };
+                for (long dj = -5; dj <= 5; ++dj) {
+                    for (long di = -5; di <= 5; ++di) {
+                        if (di * di + dj * dj > r * r) {
+                            continue;
+                        }
+                        const size_t ii = (i + w + static_cast<size_t>(di + 5) - 5) % w;
+                        const size_t jj = (j + h + static_cast<size_t>(dj + 5) - 5) % h;
+                        for (size_t f = 0; f < 3; ++f) {
+                            want[f] += d[f * w * h + ii + w * jj];
+                        }
+                    }
+                }
+                for (size_t f = 0; f < 3; ++f) {
+                    const size_t at = (f * radii.size() + s) * w * h + i + w * j;
+                    ASSERT_NEAR(out[at], want[f], 1e-9) << "functional " << f << ", radius " << r;
+                    ASSERT_NEAR(outf[at], want[f], 2e-4) << "float, functional " << f;
+                }
+            }
+        }
+    }
+}
