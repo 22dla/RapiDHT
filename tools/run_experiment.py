@@ -152,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         assert process.stdout is not None
         for line in process.stdout:
             sys.stdout.write(line)
+            sys.stdout.flush()  # a redirected stdout is block-buffered: the log lagged the run (B-709)
             out.write(line)
             digest.update(line.encode("utf-8"))
         code = process.wait()
