@@ -40,9 +40,17 @@ enum class Modes { CPU, ///< OpenMP, fast Hartley transform.
     /// Bracewell pass for the separable transform). Device memory: the half
     /// spectrum (about one volume) and cuFFT's workspace. Any extents, not
     /// only powers of two. Faster than GPUFactored in 2D, on small volumes
-    /// and on axes of 1024 and more; see SelectGpuMode. Needs RAPIDHT_WITH_CUDA.
+    /// and on axes of 1024 and more; see FastestGpuMode. Needs RAPIDHT_WITH_CUDA.
     GPUFFT
 };
+
+namespace internal {
+struct DeviceAccess; // R-5: the internal entry points benchmarks and tests reach (src/internal)
+template <typename>
+class SlabTransform; // B-002: the distributed transform's passes along one axis
+template <typename>
+class BluesteinPlan; // B-005: CPU lines whose length is not a power of two
+} // namespace internal
 
 /**
  * @brief The discrete Hartley transform of a 1D, 2D or 3D array.
@@ -71,14 +79,6 @@ enum class Modes { CPU, ///< OpenMP, fast Hartley transform.
  *
  * @tparam T Element type: float or double, the only two instantiated.
  */
-namespace internal {
-struct DeviceAccess; // R-5: the internal entry points benchmarks and tests reach (src/internal)
-template <typename>
-class SlabTransform; // B-002: the distributed transform's passes along one axis
-template <typename>
-class BluesteinPlan; // B-005: CPU lines whose length is not a power of two
-} // namespace internal
-
 template <typename T>
 class HartleyTransform {
 public:
@@ -96,10 +96,12 @@ public:
      * @param mode Backend to use.
      *
      * @throws std::invalid_argument If width is zero, if depth is given
-     *         without height, or if Modes::RFFT is asked for in 2D or 3D,
-     *         where it is not implemented.
-     * @throws std::runtime_error If Modes::GPU is asked for in a build without
-     *         the CUDA backend.
+     *         without height, if Modes::RFFT is asked for in 2D or 3D, where
+     *         it is not implemented, or if Modes::GPUFactored is given an
+     *         extent above 2048 or not a power of two.
+     * @throws std::runtime_error If a device mode (Modes::GPU,
+     *         Modes::GPUFactored, Modes::GPUFFT) is asked for in a build
+     *         without the CUDA backend, or its device memory does not fit.
      */
     HartleyTransform(size_t width, size_t height, size_t depth, Modes mode);
 
@@ -115,8 +117,8 @@ public:
     /**
      * @brief Transforms an array in host memory, in place, unnormalised.
      *
-     * On Modes::GPU this uploads the data, transforms it and downloads it
-     * again on every call. For anything that applies more than one operation,
+     * On the device modes this uploads the data, transforms it and downloads
+     * it again on every call. For anything that applies more than one operation,
      * prefer the DeviceVolume overload below and pay for the transfer once.
      *
      * @param data Input/output, Width()*Height()*Depth() elements, row-major.
@@ -155,7 +157,7 @@ public:
 
     /**
      * @brief The separable transform of a volume already resident on the
-     *        device, in place. Requires Modes::GPU and a matching size, as
+     *        device, in place. Requires a device mode and a matching size, as
      *        ForwardTransform(DeviceVolume&) does.
      * @param volume Input/output, left holding the separable spectrum.
      */
@@ -166,7 +168,9 @@ public:
      *
      * No host/device copying takes place, so a pipeline that applies several
      * operations pays for the transfer once rather than per call. Requires
-     * Modes::GPU and a volume whose size matches this transform's extent.
+     * a device mode (Modes::GPU, Modes::GPUFactored or Modes::GPUFFT) and a
+     * volume whose size matches this transform's extent; std::invalid_argument
+     * otherwise.
      *
      * @param volume Input/output, left holding the transformed data.
      */
@@ -372,7 +376,7 @@ private:
     void DHT2DOnDevice(T* deviceInOut, T* deviceScratch, bool separable = false);
     void DHT3DOnDevice(T* deviceInOut, T* deviceScratch, bool separable = false);
 
-    /// Dispatches to the right rank, and rejects anything but Modes::GPU.
+    /// Dispatches to the device mode's path (and rank), rejecting the host modes.
     void TransformOnDevice(T* deviceInOut, T* deviceScratch, bool separable = false);
 
     /// Rejects a DeviceVolume this object cannot transform: wrong mode, wrong
