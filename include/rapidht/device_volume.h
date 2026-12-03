@@ -81,12 +81,14 @@ public:
     /**
      * @brief Copies `count` elements from host memory onto the device.
      * @param host Source buffer, at least Size() elements long.
+     * @throws std::logic_error On a volume that was moved from (Size() 0).
      */
     void Upload(const T* host);
 
     /**
      * @brief Copies the volume back from the device into host memory.
      * @param host Destination buffer, at least Size() elements long.
+     * @throws std::logic_error On a volume that was moved from (Size() 0).
      */
     void Download(T* host) const;
 

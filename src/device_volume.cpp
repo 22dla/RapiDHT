@@ -125,6 +125,9 @@ void DeviceVolume<T>::Upload(const T* host)
     if (host == nullptr) {
         throw std::invalid_argument("DeviceVolume::Upload: host pointer is null.");
     }
+    if (!_impl) {
+        throw std::logic_error("DeviceVolume::Upload: the volume was moved from.");
+    }
     if (_impl->storage) {
         _impl->storage->Upload(host, _impl->count);
     } else {
@@ -141,6 +144,9 @@ void DeviceVolume<T>::Download(T* host) const
 #ifdef RAPIDHT_WITH_CUDA
     if (host == nullptr) {
         throw std::invalid_argument("DeviceVolume::Download: host pointer is null.");
+    }
+    if (!_impl) {
+        throw std::logic_error("DeviceVolume::Download: the volume was moved from.");
     }
     if (_impl->storage) {
         _impl->storage->Download(host, _impl->count);

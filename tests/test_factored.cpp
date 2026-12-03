@@ -933,6 +933,16 @@ TEST(Factored, WrapRejectsWhatIsNotAlignedDeviceMemory_GPU)
     EXPECT_THROW(DeviceVolume<float>::Wrap(host.data(), kCount), std::invalid_argument);
     EXPECT_NO_THROW(DeviceVolume<float>::Wrap(memory + 4, kCount - 4)); // 16 bytes off: fine
 
+    // A volume that was moved from has nothing to copy to or from (B-704).
+    DeviceVolume<float> owned(kCount);
+    DeviceVolume<float> taken = std::move(owned);
+    EXPECT_EQ(owned.Size(), 0u);
+    EXPECT_THROW(owned.Upload(host.data()), std::logic_error);
+    EXPECT_THROW(owned.Download(host.data()), std::logic_error);
+    EXPECT_NO_THROW(taken.Upload(host.data()));
+    HartleyTransform<float> moved(16, 8, 4, Modes::GPUFactored);
+    EXPECT_THROW(moved.ForwardTransform(owned), std::invalid_argument);
+
     // A view of the wrong size is refused by the transform, as an owned volume is.
     HartleyTransform<float> transform(16, 8, 4, Modes::GPUFactored);
     DeviceVolume<float> view = DeviceVolume<float>::Wrap(memory, kCount / 2);
