@@ -280,6 +280,25 @@ TEST(Correctness, ForwardMatchesReference_RFFT_1D)
     }
 }
 
+// B-707: the same in float, which the double-only tests above left unexercised.
+TEST(Correctness, ForwardMatchesReference_RFFT_1D_Float)
+{
+    for (size_t width : { size_t { 8 }, size_t { 64 }, size_t { 1024 } }) {
+        SCOPED_TRACE("width " + std::to_string(width));
+        const auto input = MakeSignal(width);
+        std::vector<float> data(input.begin(), input.end());
+        HartleyTransform<float>(width, 0, 0, Modes::RFFT).ForwardTransform(data.data());
+        ExpectClose(std::vector<double>(data.begin(), data.end()), ReferenceDht(input, Dims::Of(width, 0, 0)), 2e-6);
+    }
+    // Above the bit-reversal threshold, against the CPU path in float.
+    const size_t width = size_t { 1 } << 17;
+    const auto input = MakeSignal(width);
+    std::vector<float> rfft(input.begin(), input.end()), cpu = rfft;
+    HartleyTransform<float>(width, 0, 0, Modes::RFFT).ForwardTransform(rfft.data());
+    HartleyTransform<float>(width, 0, 0, Modes::CPU).ForwardTransform(cpu.data());
+    ExpectClose(std::vector<double>(rfft.begin(), rfft.end()), std::vector<double>(cpu.begin(), cpu.end()), 1e-5);
+}
+
 // ---------------------------------------------------------------------------
 // Analytically known pairs
 // ---------------------------------------------------------------------------

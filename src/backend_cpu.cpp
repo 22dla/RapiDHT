@@ -526,23 +526,24 @@ void HartleyTransform<T>::RealFFT1D(T* vec, Direction direction)
     for (size_t i = 0; i < Length(direction); i++) {
         x[i] = std::complex<T>(vec[i], 0);
     }
+    // Decimation in frequency. The twiddle of butterfly l at a stage of half
+    // size k is e^{-i pi l / k}, evaluated directly in double: it used to come
+    // from repeated multiplication in T, whose rounding grew with the length --
+    // in float 1.6e-5 of the largest coefficient at 2^17 (B-707).
+    const double pi = std::acos(-1.0);
     size_t k = Length(direction);
-    size_t n;
-    const T thetaT = static_cast<T>(std::acos(-1)) / Length(direction);
-    std::complex<T> phiT = std::complex<T>(std::cos(thetaT), -std::sin(thetaT)), TTT;
     while (k > 1) {
-        n = k;
+        const size_t n = k;
         k >>= 1;
-        phiT = phiT * phiT;
-        TTT = 1.0L;
         for (size_t l = 0; l < k; l++) {
+            const std::complex<double> w = std::polar(1.0, -pi * static_cast<double>(l) / static_cast<double>(k));
+            const std::complex<T> twiddle(static_cast<T>(w.real()), static_cast<T>(w.imag()));
             for (size_t a = l; a < Length(direction); a += n) {
-                size_t b = a + k;
-                std::complex<T> t = x[a] - x[b];
+                const size_t b = a + k;
+                const std::complex<T> t = x[a] - x[b];
                 x[a] += x[b];
-                x[b] = t * TTT;
+                x[b] = t * twiddle;
             }
-            TTT *= phiT;
         }
     }
     // Decimate, reusing the table the constructor already builds.
