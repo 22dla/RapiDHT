@@ -18,17 +18,20 @@
  * the transform's are a batch: the volumes one after another in memory.
  */
 
+// nanobind first: it includes Python.h, which must come before any standard header
+// (it defines _POSIX_C_SOURCE and _XOPEN_SOURCE, and a standard header included earlier
+// has already set them -- a redefinition warning, an error under -Werror).
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/vector.h>
+
 #include <rapidht/config_flags.h>
 #include <rapidht/convolution.h>
 #include <rapidht/device_volume.h>
 #include <rapidht/filters.h>
 #include <rapidht/minkowski.h>
 #include <rapidht/transform.h>
-
-#include <nanobind/nanobind.h>
-#include <nanobind/ndarray.h>
-#include <nanobind/stl/array.h>
-#include <nanobind/stl/vector.h>
 
 #include <algorithm>
 #include <array>

@@ -117,8 +117,9 @@ jobs:
 
       # pip fetches scikit-build-core and nanobind for the build, then CMake builds
       # the CPU library and the module.
+      # With warnings as errors, as the C++ jobs: B-604 -- Python.h has to come first.
       - name: Build and install
-        run: pip install ".[test]"
+        run: pip install ".[test]" -C cmake.define.RAPIDHT_WARNINGS_AS_ERRORS=ON
 
       - name: Test
         run: pytest -v
