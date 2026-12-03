@@ -567,6 +567,50 @@ TEST(DeviceConvolution, BankMatchesDefinition_GPU)
     }
 }
 
+// B-710: the convolutions on Modes::GPUFFT (transform, product, transform through
+// cuFFT) on extents that are not powers of two as well, against the definition,
+// through the host pointer and a DeviceVolume; any and even kernels and a bank.
+TEST(DeviceConvolution, FftModeMatchesDefinitionOnAnyExtent_GPU)
+{
+    SKIP_IF_NO_GPU();
+    const Extent extents[] = { { 12, 10, 6 }, { 9, 7, 0 }, { 15, 0, 0 }, { 16, 8, 4 } };
+    for (const auto& e : extents) {
+        SCOPED_TRACE(Describe(e));
+        const Dims d = Dims::Of(e.width, e.height, e.depth);
+        const auto f = MakeSignal(d.Total());
+        const auto any = MakeConvolutionKernel(d, false);
+        const auto even = MakeRoughEvenKernel(d);
+        {
+            CircularConvolution<double> conv(e.width, e.height, e.depth, Modes::GPUFFT);
+            conv.SetKernel(any.data());
+            ExpectDeviceConvolution<double>(conv, f, ReferenceCircularConvolution(f, any, d), 1e-11);
+            const std::vector<float> kf(any.begin(), any.end());
+            CircularConvolution<float> convf(e.width, e.height, e.depth, Modes::GPUFFT);
+            convf.SetKernel(kf.data());
+            ExpectDeviceConvolution<float>(convf, f, ReferenceCircularConvolution(f, any, d), 2e-5);
+        }
+        {
+            EvenKernelConvolution<double> conv(e.width, e.height, e.depth, Modes::GPUFFT);
+            conv.SetKernel(even.data());
+            ExpectDeviceConvolution<double>(conv, f, ReferenceCircularConvolution(f, even, d), 1e-11);
+        }
+        EvenKernelBank<float> bank(e.width, e.height, e.depth, Modes::GPUFFT);
+        const std::vector<std::vector<double>> kernels = { MakeEvenKernel(d), even };
+        for (const auto& k : kernels) {
+            const std::vector<float> kf(k.begin(), k.end());
+            bank.AddKernel(kf.data());
+        }
+        const std::vector<float> field(f.begin(), f.end());
+        std::vector<float> out(kernels.size() * d.Total());
+        bank.Apply(field.data(), out.data());
+        for (size_t k = 0; k < kernels.size(); ++k) {
+            const std::vector<double> got(out.begin() + k * d.Total(), out.begin() + (k + 1) * d.Total());
+            ExpectClose(got, ReferenceCircularConvolution(f, kernels[k], d), 2e-5);
+        }
+    }
+    EXPECT_THROW(CircularConvolution<float>(16, 8, 4, Modes::GPU), std::invalid_argument);
+}
+
 TEST(DeviceConvolution, ResidentApplyNeedsDeviceModeAndKernel_GPU)
 {
     SKIP_IF_NO_GPU();

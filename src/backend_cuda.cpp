@@ -444,11 +444,27 @@ void HartleyTransform<T>::FactoredConvolvePasses(
     T* data, const T* spectrum, bool pair, const T* prepared, bool prepareOnly)
 {
     PROFILE_FUNCTION();
-    KernelTrace trace;
     const size_t W = Width();
     const size_t H = (Height() == 0 ? 1 : Height());
     const size_t D = (Depth() == 0 ? 1 : Depth());
 
+    if (_mode == Modes::GPUFFT) {
+        // B-710: no passes to share or fuse here. The transform (separable for
+        // an even kernel, true for any), the product, the transform again; a
+        // bank's "prepared" field is the field itself.
+        if (prepareOnly) {
+            return;
+        }
+        if (prepared != nullptr) {
+            RAPIDHT_CUDA_CHECK(cudaMemcpy(data, prepared, W * H * D * sizeof(T), cudaMemcpyDeviceToDevice));
+        }
+        FftOnDevice(data, !pair);
+        ConvolutionProduct(data, spectrum, W, H, D, pair);
+        FftOnDevice(data, !pair);
+        return;
+    }
+
+    KernelTrace trace;
     struct Geometry {
         Direction axis;
         size_t axisStride, laneStride, laneLength, otherStride, otherLength;
@@ -578,11 +594,21 @@ void HartleyTransform<T>::FftOnDevice(T* deviceData, bool separable)
     const int H = static_cast<int>(Height() == 0 ? 1 : Height());
     const int D = static_cast<int>(Depth() == 0 ? 1 : Depth());
     T* spectrum = _impl->fftSpectrum.Data();
+    // cuFFT wants its input aligned as its complex type (8 bytes in float, 16 in
+    // double; CUFFT_INVALID_VALUE otherwise). A view into the middle of a tensor --
+    // a batch of volumes of odd length -- may not be: read it from an aligned copy.
+    // The Hartley and Bracewell passes write element by element, into the view itself.
+    T* input = deviceData;
+    if (reinterpret_cast<std::uintptr_t>(deviceData) % (2 * sizeof(T)) != 0) {
+        const size_t total = static_cast<size_t>(W) * H * D;
+        input = _impl->Staging(total).Data();
+        RAPIDHT_CUDA_CHECK(cudaMemcpy(input, deviceData, total * sizeof(T), cudaMemcpyDeviceToDevice));
+    }
     if constexpr (std::is_same<T, float>::value) {
-        RAPIDHT_CUFFT_CHECK(cufftExecR2C(_impl->fftPlan->Get(), reinterpret_cast<cufftReal*>(deviceData),
+        RAPIDHT_CUFFT_CHECK(cufftExecR2C(_impl->fftPlan->Get(), reinterpret_cast<cufftReal*>(input),
             reinterpret_cast<cufftComplex*>(spectrum)));
     } else {
-        RAPIDHT_CUFFT_CHECK(cufftExecD2Z(_impl->fftPlan->Get(), reinterpret_cast<cufftDoubleReal*>(deviceData),
+        RAPIDHT_CUFFT_CHECK(cufftExecD2Z(_impl->fftPlan->Get(), reinterpret_cast<cufftDoubleReal*>(input),
             reinterpret_cast<cufftDoubleComplex*>(spectrum)));
     }
     SpectrumToHartley(static_cast<const T*>(spectrum), deviceData, W, H, D);

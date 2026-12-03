@@ -435,17 +435,17 @@ def separable_dht(a, dtype=None):
 
 
 class CircularConvolution:
-    """Periodic convolution of arrays of one shape with a fixed kernel (any extents on the CPU,
-    powers of two on the GPU).
+    """Periodic convolution of arrays of one shape with a fixed kernel, any extents (on the GPU
+    the factored transform for powers of two up to 2048, cuFFT for the rest).
 
     The kernel has the array's shape, in the wrapped layout: its centre at index 0 (see
     wrap_kernel). A kernel even along every axis takes the separable transform and a plain
     product (`separable` is then True), any other the true transform and the pair product.
     out(x) = sum_y a(y) kernel(x - y), indices modulo the shape.
 
-    Like HartleyTransform, takes numpy and CUDA arrays (on the GPU: five passes over the
-    volume, the kernel's spectrum kept on the device), leading axes as a batch, and
-    inplace=True.
+    Like HartleyTransform, takes numpy and CUDA arrays (on the GPU: five fused passes over the
+    volume, or cuFFT's transform, product and transform; the kernel's spectrum kept on the
+    device), leading axes as a batch, and inplace=True.
     """
 
     def __init__(self, kernel, dtype=None):

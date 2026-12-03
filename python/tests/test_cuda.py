@@ -122,9 +122,14 @@ def test_inplace_needs_no_copy_and_checks_its_operand():
     # Not in place, a non-contiguous or other-dtype tensor is copied first.
     y = device_signal((32, 8, 16), torch.float64).permute(2, 1, 0)
     assert close(t.forward(y), numpy_dht(y.cpu().numpy()), torch.float32)
-    # A view 4 bytes into an allocation is refused by DeviceVolume::Wrap.
+    # A view 4 bytes into an allocation: the factored kernels need 16 bytes and say so;
+    # cuFFT takes it (B-710).
+    view = torch.zeros(17, device="cuda")[1:]
     with pytest.raises(ValueError, match="aligned"):
-        rapidht.HartleyTransform((16,), dtype=np.float32).forward(torch.zeros(17, device="cuda")[1:], inplace=True)
+        rapidht.HartleyTransform((16,), dtype=np.float32, gpu_backend="factored").forward(view, inplace=True)
+    view.fill_(1.0)
+    rapidht.HartleyTransform((16,), dtype=np.float32, gpu_backend="fft").forward(view, inplace=True)
+    assert float(view[0]) == pytest.approx(16.0) and float(view[1:].abs().max()) < 1e-5
 
 
 @needs_gpu
@@ -164,3 +169,15 @@ def test_package_without_cuda_refuses_device_tensors():
         pytest.skip("built with CUDA")
     with pytest.raises(RuntimeError, match="CUDA"):
         rapidht.dht(torch.zeros(16, device="cuda"))
+
+
+@needs_gpu
+@pytest.mark.parametrize("shape", [(12, 6, 10), (9, 7), (15,)])
+def test_device_circular_convolution_on_any_extent(shape):
+    # B-710: shapes the factored path cannot take go through cuFFT.
+    rng = np.random.default_rng(6)
+    kernel = rng.standard_normal(shape)
+    a = device_signal((2, *shape), torch.float64, seed=2)
+    expected = np.stack([circular_convolve(v, kernel) for v in a.cpu().numpy()])
+    assert close(rapidht.CircularConvolution(kernel, dtype=np.float64)(a), expected, torch.float64)
+

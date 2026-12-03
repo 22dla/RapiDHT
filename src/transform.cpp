@@ -322,6 +322,11 @@ void HartleyTransform<T>::CheckResidentVolume(const DeviceVolume<T>& volume) con
     if (volume.DeviceData() == nullptr) {
         throw std::invalid_argument("DeviceVolume holds no allocation.");
     }
+    // The factored kernels load and store four elements at a time (float4, two double2).
+    if (_mode == Modes::GPUFactored && reinterpret_cast<std::uintptr_t>(volume.DeviceData()) % 16 != 0) {
+        throw std::invalid_argument("Modes::GPUFactored needs 16-byte aligned device memory; this view is not (a view "
+                                    "into the middle of a tensor may not be: copy it, or use Modes::GPUFFT).");
+    }
 }
 
 template <typename T>
@@ -437,8 +442,8 @@ void HartleyTransform<T>::FactoredConvolve(
     if (prepared != nullptr) {
         CheckResidentVolume(*prepared);
     }
-    if (_mode != Modes::GPUFactored) {
-        throw std::invalid_argument("A convolution on the device needs Modes::GPUFactored.");
+    if (_mode != Modes::GPUFactored && _mode != Modes::GPUFFT) {
+        throw std::invalid_argument("A convolution on the device needs Modes::GPUFactored or Modes::GPUFFT.");
     }
 #ifdef RAPIDHT_WITH_CUDA
     FactoredConvolvePasses(static_cast<T*>(data.DeviceData()), static_cast<const T*>(spectrum.DeviceData()), pair,
@@ -455,8 +460,8 @@ void HartleyTransform<T>::FactoredConvolvePrepare(DeviceVolume<T>& data)
     PROFILE_FUNCTION();
 
     CheckResidentVolume(data);
-    if (_mode != Modes::GPUFactored) {
-        throw std::invalid_argument("A convolution on the device needs Modes::GPUFactored.");
+    if (_mode != Modes::GPUFactored && _mode != Modes::GPUFFT) {
+        throw std::invalid_argument("A convolution on the device needs Modes::GPUFactored or Modes::GPUFFT.");
     }
 #ifdef RAPIDHT_WITH_CUDA
     FactoredConvolvePasses(static_cast<T*>(data.DeviceData()), nullptr, false, nullptr, true);

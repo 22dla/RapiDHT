@@ -76,10 +76,11 @@ DeviceVolume<T> DeviceVolume<T>::Wrap(T* device, size_t count)
     if (count == 0) {
         throw std::invalid_argument("DeviceVolume::Wrap: size must be positive.");
     }
-    // The kernels load and store four elements at a time (float4, two double2).
-    if (reinterpret_cast<std::uintptr_t>(device) % 16 != 0) {
-        throw std::invalid_argument("DeviceVolume::Wrap: the memory must be 16-byte aligned (a view into the "
-                                    "middle of a tensor may not be; copy it to a fresh allocation).");
+    // Element alignment only: the factored kernels' 16 bytes (they load four elements
+    // at a time) are checked by that mode itself, so cuFFT (Modes::GPUFFT) can work on
+    // views into the middle of a tensor -- a batch of volumes not a power of two long.
+    if (reinterpret_cast<std::uintptr_t>(device) % alignof(T) != 0) {
+        throw std::invalid_argument("DeviceVolume::Wrap: the memory is not aligned to its element type.");
     }
     cudaPointerAttributes attributes {};
     if (cudaPointerGetAttributes(&attributes, device) != cudaSuccess) {

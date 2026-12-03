@@ -929,9 +929,26 @@ TEST(Factored, WrapRejectsWhatIsNotAlignedDeviceMemory_GPU)
 
     EXPECT_THROW(DeviceVolume<float>::Wrap(nullptr, kCount), std::invalid_argument);
     EXPECT_THROW(DeviceVolume<float>::Wrap(memory, 0), std::invalid_argument);
-    EXPECT_THROW(DeviceVolume<float>::Wrap(memory + 1, kCount - 4), std::invalid_argument); // 4 bytes off
     EXPECT_THROW(DeviceVolume<float>::Wrap(host.data(), kCount), std::invalid_argument);
-    EXPECT_NO_THROW(DeviceVolume<float>::Wrap(memory + 4, kCount - 4)); // 16 bytes off: fine
+    EXPECT_THROW(DeviceVolume<float>::Wrap(reinterpret_cast<float*>(reinterpret_cast<char*>(memory) + 2), 8),
+        std::invalid_argument); // not even aligned to float
+    // 4 bytes off: a view is fine, and Modes::GPUFFT works on it; the factored kernels
+    // need 16-byte alignment and say so (B-710).
+    {
+        std::vector<float> data(16 * 8 * 3, 1.0f); // fits after the 1-element offset
+        ASSERT_EQ(cudaMemcpy(memory + 1, data.data(), data.size() * sizeof(float), cudaMemcpyHostToDevice), cudaSuccess);
+        DeviceVolume<float> offset = DeviceVolume<float>::Wrap(memory + 1, 16 * 8 * 3);
+        HartleyTransform<float> fft(16, 8, 3, Modes::GPUFFT);
+        EXPECT_NO_THROW(fft.ForwardTransform(offset));
+        std::vector<float> got(16 * 8 * 3);
+        offset.Download(got.data());
+        EXPECT_NEAR(got[0], 16.0f * 8 * 3, 1e-3); // the transform of ones: N at 0
+        EXPECT_NEAR(got[5], 0.0f, 1e-3);
+        DeviceVolume<float> offset2 = DeviceVolume<float>::Wrap(memory + 1, 16 * 8 * 2);
+        HartleyTransform<float> factored(16, 8, 2, Modes::GPUFactored);
+        EXPECT_THROW(factored.ForwardTransform(offset2), std::invalid_argument);
+    }
+    EXPECT_NO_THROW(DeviceVolume<float>::Wrap(memory + 4, kCount - 4)); // 16 bytes off: fine everywhere
 
     // A volume that was moved from has nothing to copy to or from (B-704).
     DeviceVolume<float> owned(kCount);

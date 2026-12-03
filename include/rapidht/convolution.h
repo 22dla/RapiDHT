@@ -49,6 +49,9 @@ bool IsEvenPerAxis(const T* kernel, size_t width, size_t height, size_t depth,
  * kernel in the padded extent) so that wrap-around cannot reach the region of
  * interest.
  *
+ * On Modes::GPUFFT (B-710) the same runs as the separable transform through
+ * cuFFT, the product and the transform again: any extent, no fused pass.
+ *
  * On Modes::GPUFactored the kernel's spectrum lives on the device, and one
  * application is five passes over the volume: z and y of the transform, one
  * fused pass along x (transform, product, transform), then y and z again
@@ -70,7 +73,8 @@ class EvenKernelConvolution {
 public:
     /**
      * @param width, height, depth Extent, as for HartleyTransform.
-     * @param mode Backend: Modes::CPU or Modes::GPUFactored.
+     * @param mode Backend: Modes::CPU, Modes::GPUFactored (powers of two up
+     *        to 2048, fused passes) or Modes::GPUFFT (any extent).
      * @throws std::invalid_argument for any other mode.
      */
     EvenKernelConvolution(size_t width, size_t height, size_t depth, Modes mode = Modes::CPU);
@@ -89,7 +93,7 @@ public:
 
     /**
      * @brief The same on a volume on the device, in place.
-     * @throws std::invalid_argument Unless the mode is Modes::GPUFactored and
+     * @throws std::invalid_argument Unless the mode is a device mode and
      *         the volume's size matches.
      */
     void Apply(DeviceVolume<T>& volume);
@@ -113,7 +117,8 @@ private:
  *
  * A field is transformed once and multiplied by every kernel's spectrum, so K
  * outputs cost 1 + K separable transforms instead of the 2K that K separate
- * EvenKernelConvolution calls would take. On Modes::GPUFactored the field
+ * EvenKernelConvolution calls would take. On Modes::GPUFFT nothing is shared:
+ * each kernel is a full convolution of the field. On Modes::GPUFactored the field
  * goes through the z and y passes once, and each kernel costs a copy of that
  * and three passes (the fused x pass, y and z).
  *
@@ -176,6 +181,9 @@ private:
  * (with the 1/N folded into the kernel's spectrum, computed once in SetKernel).
  * For a kernel even along every axis EvenKernelConvolution gives the same
  * result for a little less work.
+ *
+ * On Modes::GPUFFT: the true transform through cuFFT, the pair product, the
+ * true transform again, on any extent (B-710).
  *
  * On Modes::GPUFactored the whole product sits inside one fused pass along x,
  * with the Bracewell combination on both sides of it: five passes over the
@@ -276,7 +284,7 @@ public:
      * @param kernelWidth, kernelHeight, kernelDepth The kernel's extent: odd
      *        along every present axis, 0 or 1 along an absent one.
      * @param edges Zeros outside, or normalised convolution.
-     * @param mode Modes::CPU or Modes::GPUFactored.
+     * @param mode Modes::CPU, Modes::GPUFactored or Modes::GPUFFT.
      * @throws std::invalid_argument On a zero width, a missing height with a
      *         depth, an even or missing kernel extent, or another mode.
      */

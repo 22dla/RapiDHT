@@ -26,14 +26,19 @@ size_t Mirror(size_t i, size_t n) { return i == 0 ? 0 : n - i; }
 
 size_t Extent(size_t n) { return n == 0 ? size_t { 1 } : n; }
 
-/// The convolutions run on the CPU or on the device through the factored
-/// transform; the matrix and FFT modes have no device convolution.
+/// The convolutions run on the CPU, or on the device through the factored
+/// transform (five fused passes) or cuFFT (transform, product, transform; any
+/// extent, B-710); the dense-matrix and RFFT modes have none.
 void CheckConvolutionMode(Modes mode, const char* caller)
 {
-    if (mode != Modes::CPU && mode != Modes::GPUFactored) {
-        throw std::invalid_argument(std::string(caller) + ": only Modes::CPU and Modes::GPUFactored are supported.");
+    if (mode != Modes::CPU && mode != Modes::GPUFactored && mode != Modes::GPUFFT) {
+        throw std::invalid_argument(
+            std::string(caller) + ": only Modes::CPU, Modes::GPUFactored and Modes::GPUFFT are supported.");
     }
 }
+
+/// The device modes of the convolutions.
+bool OnDevice(Modes mode) { return mode == Modes::GPUFactored || mode == Modes::GPUFFT; }
 
 /// g / N on the host: the transform of it is the spectrum with the 1/N of the
 /// round trip folded in, so no scaling pass is needed on the device.
@@ -139,7 +144,7 @@ void EvenKernelConvolution<T>::SetKernel(const T* kernel, double relativeToleran
     }
 
     // Applying S twice multiplies by N; fold the 1/N in here once.
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         _deviceSpectrum = DeviceSpectrum(_transform, kernel, _size, true);
         return;
     }
@@ -158,7 +163,7 @@ void EvenKernelConvolution<T>::Apply(T* data)
     if (_spectrum.empty() && !_deviceSpectrum) {
         throw std::logic_error("EvenKernelConvolution::Apply: call SetKernel first.");
     }
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         ApplyThroughDevice(_staging, _size, data, [&](DeviceVolume<T>& v) { Apply(v); });
         return;
     }
@@ -180,8 +185,8 @@ void EvenKernelConvolution<T>::Apply(DeviceVolume<T>& volume)
 {
     PROFILE_FUNCTION();
 
-    if (_mode != Modes::GPUFactored) {
-        throw std::invalid_argument("EvenKernelConvolution::Apply(DeviceVolume&) needs Modes::GPUFactored.");
+    if (!OnDevice(_mode)) {
+        throw std::invalid_argument("EvenKernelConvolution::Apply(DeviceVolume&) needs a device mode (Modes::GPUFactored or Modes::GPUFFT).");
     }
     if (!_deviceSpectrum) {
         throw std::logic_error("EvenKernelConvolution::Apply: call SetKernel first.");
@@ -211,7 +216,7 @@ size_t EvenKernelBank<T>::AddKernel(const T* kernel, double relativeTolerance)
             "EvenKernelBank: the kernel is not even along every axis "
             "(g(i) != g(-i) mod the extent). Store it with its centre at index 0.");
     }
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         _deviceSpectra.push_back(DeviceSpectrum(_transform, kernel, _size, true));
         return _deviceSpectra.size() - 1;
     }
@@ -232,7 +237,7 @@ void EvenKernelBank<T>::Apply(const T* field, T* out)
     if (KernelCount() == 0) {
         throw std::logic_error("EvenKernelBank::Apply: add a kernel first.");
     }
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         if (!_field) {
             _field = std::make_unique<DeviceVolume<T>>(_size);
             _work = std::make_unique<DeviceVolume<T>>(_size);
@@ -282,7 +287,7 @@ void CircularConvolution<T>::SetKernel(const T* kernel)
     if (kernel == nullptr) {
         throw std::invalid_argument("CircularConvolution::SetKernel: the pointer to kernel is null.");
     }
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         _deviceSpectrum = DeviceSpectrum(_transform, kernel, _size, false);
         return;
     }
@@ -301,7 +306,7 @@ void CircularConvolution<T>::Apply(T* data)
     if (_spectrum.empty() && !_deviceSpectrum) {
         throw std::logic_error("CircularConvolution::Apply: call SetKernel first.");
     }
-    if (_mode == Modes::GPUFactored) {
+    if (OnDevice(_mode)) {
         ApplyThroughDevice(_staging, _size, data, [&](DeviceVolume<T>& v) { Apply(v); });
         return;
     }
@@ -345,8 +350,8 @@ void CircularConvolution<T>::Apply(DeviceVolume<T>& volume)
 {
     PROFILE_FUNCTION();
 
-    if (_mode != Modes::GPUFactored) {
-        throw std::invalid_argument("CircularConvolution::Apply(DeviceVolume&) needs Modes::GPUFactored.");
+    if (!OnDevice(_mode)) {
+        throw std::invalid_argument("CircularConvolution::Apply(DeviceVolume&) needs a device mode (Modes::GPUFactored or Modes::GPUFFT).");
     }
     if (!_deviceSpectrum) {
         throw std::logic_error("CircularConvolution::Apply: call SetKernel first.");

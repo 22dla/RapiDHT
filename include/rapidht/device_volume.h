@@ -62,12 +62,14 @@ public:
      * just computed on its own stream is complete before the view exists.
      * Writes queued on another stream after Wrap are the caller's to order.
      *
-     * @param device Device (or managed) memory on the current device, 16-byte
-     *        aligned -- the kernels read four elements at a time -- as every
-     *        cudaMalloc, PyTorch or CuPy allocation is.
+     * @param device Device (or managed) memory on the current device, aligned
+     *        to T. Modes::GPUFactored further needs it 16-byte aligned (its
+     *        kernels read four elements at a time), as every cudaMalloc, PyTorch
+     *        or CuPy allocation is but a view into the middle of one may not be;
+     *        Modes::GPUFFT does not.
      * @param count Number of elements, which must match the transform's extent.
-     * @throws std::invalid_argument If `device` is null, misaligned, host
-     *         memory or memory of another device, or if `count` is zero.
+     * @throws std::invalid_argument If `device` is null, not aligned to T,
+     *         host memory or memory of another device, or if `count` is zero.
      * @throws std::runtime_error In a build without CUDA.
      */
     static DeviceVolume Wrap(T* device, size_t count);

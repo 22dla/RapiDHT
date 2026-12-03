@@ -219,7 +219,19 @@ struct Circular {
     }
 
     void ApplyCpu(T* data) { Apply(Modes::CPU, evenCpu, generalCpu, data); }
-    void ApplyGpu(DeviceVolume<T>& data) { Apply(Modes::GPUFactored, evenGpu, generalGpu, data); }
+    /// The factored path where it applies (powers of two up to 2048, fused passes), cuFFT
+    /// elsewhere (any extent, B-710).
+    Modes DeviceMode() const
+    {
+        for (size_t n : { width, height, depth }) {
+            if (n != 0 && (n > 2048 || (n & (n - 1)) != 0)) {
+                return Modes::GPUFFT;
+            }
+        }
+        return Modes::GPUFactored;
+    }
+
+    void ApplyGpu(DeviceVolume<T>& data) { Apply(DeviceMode(), evenGpu, generalGpu, data); }
 };
 
 template <typename T>
