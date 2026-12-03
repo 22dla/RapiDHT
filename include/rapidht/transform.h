@@ -275,6 +275,12 @@ public:
     constexpr size_t Height() const noexcept { return _dims[static_cast<size_t>(Direction::X)]; }
     constexpr size_t Depth() const noexcept { return _dims[static_cast<size_t>(Direction::Z)]; }
 
+private:
+    /*
+     * Index helpers of the CPU backend. Private: BitReversedIndex reads a table
+     * that exists only on power-of-two axes of Modes::CPU and Modes::RFFT, and
+     * would read past an empty one anywhere else (B-702).
+     */
     /// Linear offset of element (i, j, k) in row-major storage.
     size_t LinearIndex(size_t i, size_t j, size_t k) const
     {
@@ -315,7 +321,6 @@ public:
         return _bitReversedIndices[static_cast<size_t>(direction)][index];
     }
 
-private:
     /* ------------------------- ND Transforms ------------------------- */
 
     /**
