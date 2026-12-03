@@ -1,0 +1,68 @@
+{
+  "config": "experiments/r3_camels.toml",
+  "experiment": {
+    "script": "tools/r3_camels.py",
+    "backlog": [
+      "R-3"
+    ],
+    "needs": [
+      "rapidht",
+      "torch"
+    ],
+    "datasets": [
+      "camels"
+    ]
+  },
+  "args": {
+    "data": "~/data/camels",
+    "size": 128,
+    "thresholds": [
+      -0.5,
+      0.5,
+      1.5
+    ],
+    "radius": 4.0,
+    "curve-points": 20,
+    "epochs": 30,
+    "batch": 64,
+    "seed": 0
+  },
+  "overrides": {},
+  "command": [
+    "/home/evgeny/projects/RapiDHT/tools/r3_camels.py",
+    "--data",
+    "~/data/camels",
+    "--size",
+    "128",
+    "--thresholds",
+    "-0.5",
+    "0.5",
+    "1.5",
+    "--radius",
+    "4.0",
+    "--curve-points",
+    "20",
+    "--epochs",
+    "30",
+    "--batch",
+    "64",
+    "--seed",
+    "0"
+  ],
+  "git_commit": "1a11d921a07a43c00631f2af18db7b4ea24d1cbf",
+  "git_dirty": false,
+  "script_sha256": "57bc66be3102ffb4296286cbe247df6f9154b34b1acf79f066ae471f850a599e",
+  "versions": {
+    "python": "3.12.15",
+    "numpy": "2.5.4",
+    "rapidht": "0.1.0",
+    "torch": "2.14.1"
+  },
+  "rapidht_gpu": true,
+  "host": "evgeny",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "started": "2026-12-03T18:36:13+04:00",
+  "seconds": 1432.03,
+  "exit_code": 0,
+  "output_sha256": "49d76924bf1248a177a19e294a9b07f1917d32a568edf2acef7faa7243a616a1"
+}

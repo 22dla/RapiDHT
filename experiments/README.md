@@ -22,6 +22,7 @@ python3 tools/fetch_data.py verify korneev
 | --- | --- | ---: | --- | ---: |
 | `b204_miles.toml` | `tools/b204_miles.py` | 1 | Minkowski functionals of a Boolean model against Miles; digital χ against the exact χ of the nerve (B-204, B-206) | 174 s |
 | `b107_boundary_shift.toml` | `tools/b107_boundary_shift.py` | 7 | How filtering before thresholding moves boundaries and induces anisotropy on thick slices (B-107) | 61 s |
+| `r3_camels.toml` | `tools/r3_camels.py` | 0 | Local Minkowski fields as CNN channels vs a CNN on CAMELS maps vs global Minkowski curves (R-3); needs the `camels` data set and a GPU | 24 min |
 
 The `.meta.json` beside an output records the command and the effective arguments, the
 git commit and whether tracked files had uncommitted changes, the script's SHA-256,
