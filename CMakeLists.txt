@@ -223,7 +223,8 @@ include_directories(include)
 include_directories(${RAPIDHT_GENERATED_INCLUDE_DIR})
 
 if(ENABLE_PROFILING)
-    add_compile_definitions(DEBUG)
+    # Its own name: a global DEBUG reached every target and consumer (B-703).
+    add_compile_definitions(RAPIDHT_PROFILE)
 endif()
 
 # ---------------------------------------------------------------------------

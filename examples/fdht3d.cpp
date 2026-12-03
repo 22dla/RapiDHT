@@ -29,7 +29,9 @@ int main(int argc, char** argv)
     cfg.print();
 
     auto makingStart = std::chrono::high_resolution_clock::now();
-    auto originalData = MakeData<float>({ cfg.width, cfg.height, cfg.depth }, FillMode::Sequential);
+    // An axis not given on the command line is 0 (absent); MakeData wants 1 there.
+    auto originalData = MakeData<float>(
+        { cfg.width, cfg.height == 0 ? 1 : cfg.height, cfg.depth == 0 ? 1 : cfg.depth }, FillMode::Sequential);
     auto transformedData = originalData;
     auto makingFinish = std::chrono::high_resolution_clock::now();
     ShowElapsedTime<std::chrono::milliseconds>(makingStart, makingFinish, "Making time");

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "test_support.h" // SKIP_IF_NO_CUDA
@@ -297,3 +298,42 @@ TEST(FDHT, Test3D_Large_Different_Sizes_GPU)
 
     ExpectVectorsNear(original, transformed);
 }*/
+
+// ---------------------------------------------------------------------------
+// The command-line helpers of <rapidht/utilities.h> (B-703)
+// ---------------------------------------------------------------------------
+
+TEST(Utilities, ParseDimsAndDevice)
+{
+    EXPECT_EQ(ParseDims("16"), (std::vector<size_t> { 16 }));
+    EXPECT_EQ(ParseDims("16x8x4"), (std::vector<size_t> { 16, 8, 4 }));
+    EXPECT_EQ(ParseDevice("CPU"), Modes::CPU);
+    EXPECT_EQ(ParseDevice("GPU"), Modes::GPU);
+    EXPECT_EQ(ParseDevice("RFFT"), Modes::RFFT);
+    EXPECT_EQ(ParseDevice("GPUFactored"), Modes::GPUFactored);
+    EXPECT_EQ(ParseDevice("GPUFFT"), Modes::GPUFFT);
+    EXPECT_THROW(ParseDevice("cpu"), std::runtime_error);
+}
+
+TEST(Utilities, ParseArgsLeavesAbsentAxesAtZero)
+{
+    // An axis not given is 0, as HartleyTransform takes it: "1024 RFFT" is a 1D
+    // transform, which RFFT accepts (it used to come out 1024 x 1 x 1 and be refused).
+    std::string prog = "prog", dims1 = "1024", rfft = "RFFT", dims2 = "8x4", dims3 = "8x4x2";
+    char* one[] = { prog.data(), dims1.data(), rfft.data() };
+    auto cfg = ParseArgs(3, one);
+    EXPECT_EQ(cfg.width, 1024u);
+    EXPECT_EQ(cfg.height, 0u);
+    EXPECT_EQ(cfg.depth, 0u);
+    EXPECT_EQ(cfg.mode, Modes::RFFT);
+    EXPECT_NO_THROW(HartleyTransform<double>(cfg.width, cfg.height, cfg.depth, cfg.mode));
+    char* two[] = { prog.data(), dims2.data() };
+    cfg = ParseArgs(2, two);
+    EXPECT_EQ(cfg.height, 4u);
+    EXPECT_EQ(cfg.depth, 0u);
+    EXPECT_EQ(cfg.mode, Modes::CPU);
+    char* three[] = { prog.data(), dims3.data() };
+    EXPECT_EQ(ParseArgs(2, three).depth, 2u);
+    char* none[] = { prog.data() };
+    EXPECT_THROW(ParseArgs(1, none), std::runtime_error);
+}

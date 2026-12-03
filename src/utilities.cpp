@@ -25,7 +25,9 @@ Modes ParseDevice(const char* device)
         return Modes::RFFT;
     if (!strcmp(device, "GPUFactored"))
         return Modes::GPUFactored;
-    throw std::runtime_error("Error: device must be CPU, GPU, RFFT or GPUFactored");
+    if (!strcmp(device, "GPUFFT"))
+        return Modes::GPUFFT;
+    throw std::runtime_error("Error: device must be CPU, GPU, RFFT, GPUFactored or GPUFFT");
 }
 
 LoadingConfig ParseArgs(int argc, char** argv)
@@ -43,12 +45,12 @@ LoadingConfig ParseArgs(int argc, char** argv)
     auto dims = ParseDims(argv[1]);
     if (dims.size() == 1) {
         cfg.width = dims[0];
-        cfg.height = 1;
-        cfg.depth = 1;
+        cfg.height = 0;
+        cfg.depth = 0;
     } else if (dims.size() == 2) {
         cfg.width = dims[0];
         cfg.height = dims[1];
-        cfg.depth = 1;
+        cfg.depth = 0;
     } else if (dims.size() == 3) {
         cfg.width = dims[0];
         cfg.height = dims[1];

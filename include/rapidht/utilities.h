@@ -34,11 +34,12 @@ namespace RapiDHT {
  * @brief Times the enclosing function and prints the result on the way out.
  *
  * Expands to nothing unless the library was configured with
- * -DENABLE_PROFILING=ON, so the instrumentation can stay in the sources
- * without costing a release build anything.
+ * -DENABLE_PROFILING=ON (which defines RAPIDHT_PROFILE), so the
+ * instrumentation can stay in the sources without costing a release build
+ * anything.
  */
-#ifdef DEBUG
-#define PROFILE_FUNCTION() Profiler __profiler(__FUNCTION__)
+#ifdef RAPIDHT_PROFILE
+#define PROFILE_FUNCTION() ::RapiDHT::Profiler rapidhtProfiler_(__FUNCTION__)
 #else
 #define PROFILE_FUNCTION()
 #endif
@@ -82,8 +83,8 @@ private:
 /// ParseArgs.
 struct LoadingConfig {
     size_t width = 1 << 3;
-    size_t height = 1;
-    size_t depth = 1;
+    size_t height = 0; ///< 0: absent, as HartleyTransform takes it (1D)
+    size_t depth = 0; ///< 0: absent (1D, 2D)
     Modes mode = Modes::CPU;
 
     void print() const
@@ -95,6 +96,7 @@ struct LoadingConfig {
                   << (mode == RapiDHT::Modes::CPU              ? "CPU"
                          : mode == RapiDHT::Modes::GPU         ? "GPU"
                          : mode == RapiDHT::Modes::GPUFactored ? "GPUFactored"
+                         : mode == RapiDHT::Modes::GPUFFT      ? "GPUFFT"
                                                                : "RFFT")
                   << std::endl;
     }
@@ -356,13 +358,15 @@ void CompareData(const std::vector<T>& original, const std::vector<T>& transform
 /// Parses an extent written as "NxM" or "NxMxK".
 std::vector<size_t> ParseDims(const std::string& str);
 
-/// Parses a backend name: "CPU", "GPU" or "RFFT", case-sensitive.
+/// Parses a backend name: "CPU", "GPU", "RFFT", "GPUFactored" or "GPUFFT", case-sensitive.
+/// @throws std::runtime_error for any other.
 Modes ParseDevice(const char* device);
 
 /**
  * @brief Reads the extent and backend out of a command line.
  *
- * Expects `NxM[xK] [device]`. Throws rather than exiting, so the caller keeps
+ * Expects `N[xM[xK]] [device]`; an axis not given is 0, as HartleyTransform takes
+ * it (`1024` is (1024, 0, 0), a 1D transform). Throws rather than exiting, so the caller keeps
  * the chance to print its own usage message -- which means it also throws when
  * given no arguments at all, and callers that want defaults should check argc
  * before asking.

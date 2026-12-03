@@ -37,7 +37,7 @@ cmake --preset cpu && cmake --build --preset cpu -j && ctest --preset cpu
 # ноутбук (Windows)
 cmake --preset windows-cpu; cmake --build --preset windows-cpu; ctest --preset windows-cpu
 ```
-Ожидается 178 тестов; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 170; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 174), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
+Ожидается 180 тестов; без GPU 41 из них пропускается (`SKIP_IF_NO_GPU()`, в том числе восемь GPU-тестов в `test_factored` — шесть R-5 и два `DeviceVolume::Wrap`, три — целых перегрузок и три — `Modes::GPUFFT` в `test_correctness` и шесть — свёрток на устройстве в `test_convolution`; в сборке без CUDA этих восьми тестов `test_factored` нет вовсе — 172; пресет `mpi` добавляет 4 прогона `test_mpi` под `mpiexec` — 176), на десктопе (CUDA) пропускаются только 2 — `DeviceVolumeIsRejectedWithoutCuda` и `GpuModeIsRejectedWhenNotCompiledIn`, они для сборки без CUDA.
 
 Python-пакет (`pyproject.toml`, scikit-build-core + nanobind; собирается в `build-python/`):
 ```bash
