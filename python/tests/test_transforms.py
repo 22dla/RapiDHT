@@ -133,7 +133,10 @@ def test_ball_kernel_counts_voxel_centres():
     assert rapidht.ball_kernel(2, 3.0).sum() == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("shape, spacing", [((16, 8, 4), (2.0, 0.5, 1.0)), ((8, 16), (1.0, 0.7)), ((32,), (2.0,))])
+@pytest.mark.parametrize(
+    "shape, spacing",
+    [((16, 8, 4), (2.0, 0.5, 1.0)), ((8, 16), (1.0, 0.7)), ((32,), (2.0,)), ((10, 6, 12), (2.5, 0.8, 1.0)), ((9,), (1.0,))],
+)
 def test_butterworth_spectrum_is_its_response(shape, spacing):
     cutoff, order = 0.2, 2
     k = rapidht.butterworth_kernel(shape, cutoff, order, spacing=spacing)

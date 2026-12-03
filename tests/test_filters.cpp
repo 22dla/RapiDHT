@@ -147,6 +147,8 @@ TEST(ButterworthKernel, HasTheTransferFunctionAsItsSpectrum)
         { 16, 8, 4, { 1.0, 0.5, 2.0 }, 0.2, 2 },
         { 8, 16, 0, { 0.7, 1.0, 1.0 }, 0.3, 1 },
         { 32, 0, 0, { 2.0, 1.0, 1.0 }, 0.05, 4 },
+        { 12, 6, 10, { 1.0, 0.8, 2.5 }, 0.15, 2 }, // B-706: any extent, odd and even
+        { 9, 0, 0, { 1.0, 1.0, 1.0 }, 0.2, 3 },
     };
     for (const auto& c : cases) {
         SCOPED_TRACE(std::to_string(c.w) + "x" + std::to_string(c.h) + "x" + std::to_string(c.d));
@@ -259,7 +261,6 @@ TEST(Filters, RejectBadArguments)
     EXPECT_THROW(GaussianKernel<double>(3, 1.0, { 1.0, 0.0, 1.0 }), std::invalid_argument);
     EXPECT_NO_THROW(GaussianKernel<double>(1, 1.0, { 1.0, 0.0, -1.0 })); // y, z unused in 1D
     EXPECT_THROW(BallKernel<double>(3, -1.0), std::invalid_argument);
-    EXPECT_THROW(ButterworthKernel<double>(12, 0, 0, 0.1, 1), std::invalid_argument);
     EXPECT_THROW(ButterworthKernel<double>(16, 0, 4, 0.1, 1), std::invalid_argument);
     EXPECT_THROW(ButterworthKernel<double>(16, 0, 0, 0.0, 1), std::invalid_argument);
     EXPECT_THROW(ButterworthKernel<double>(16, 0, 0, 0.1, 0), std::invalid_argument);

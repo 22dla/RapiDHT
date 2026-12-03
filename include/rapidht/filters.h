@@ -81,14 +81,15 @@ CompactKernel<T> BallKernel(int dimensions, double radius, Spacing spacing = {},
  *     B(f) = 1 / (1 + (|f| / cutoff)^(2 order)),
  *
  * f the frequency in cycles per unit length: f_x = m / (width * spacing.x) for
- * the signed index m in [-width/2, width/2), and so on. B is real and even
+ * the signed index m in [-floor(width/2), ceil(width/2)), and so on (as
+ * numpy.fft.fftfreq). B is real and even
  * along every axis, so the kernel is too, its separable and true Hartley
  * spectra both equal B, and EvenKernelConvolution applies it exactly. B(0) = 1
  * (the kernel sums to 1) and B = 1/2 at |f| = cutoff. Unlike the Gaussian it
  * has no compact form: it is built over the whole extent of the volume.
  *
  * @param width, height, depth The extent of the volume, as for HartleyTransform;
- *        powers of two.
+ *        any (B-706).
  * @param cutoff Half-power frequency in cycles per unit length; positive.
  *        The Nyquist frequency along axis a is 1 / (2 spacing_a).
  * @param order Steepness; 1 or more.

@@ -137,12 +137,6 @@ std::vector<T> ButterworthKernel(size_t width, size_t height, size_t depth, doub
     if (width == 0 || (height == 0 && depth != 0)) {
         throw std::invalid_argument("ButterworthKernel: the width must not be zero, and a depth needs a height.");
     }
-    for (size_t n : { width, height, depth }) {
-        if (n != 0 && !internal::IsPowerOfTwo(n)) {
-            throw std::invalid_argument("ButterworthKernel: every extent must be a power of two, got "
-                                        + std::to_string(n) + ".");
-        }
-    }
     const int dimensions = depth != 0 ? 3 : height != 0 ? 2
                                                         : 1;
     CheckSpacing(spacing, dimensions, "ButterworthKernel");

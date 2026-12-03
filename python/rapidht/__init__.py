@@ -537,7 +537,7 @@ def butterworth_kernel(shape: Sequence[int], cutoff: float, order: int, spacing=
     """Butterworth low-pass 1 / (1 + (|f| / cutoff)^(2 order)) as a wrapped kernel of `shape`.
 
     f in cycles per unit of `spacing`; the kernel's Hartley spectrum is exactly that
-    response, so CircularConvolution applies it exactly. Shape: powers of two.
+    response, so CircularConvolution applies it exactly. Any shape (B-706).
     """
     sx, sy, sz = _spacing(spacing, len(shape))
     fn = getattr(_rapidht, "_butterworth_" + _suffix(dtype))
