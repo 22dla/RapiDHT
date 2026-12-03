@@ -1411,6 +1411,51 @@ What follows:
 
 ---
 
+## Lane width on the laptop (B-106, 2026-12-03)
+
+The CPU backend runs its 1D passes on blocks of `kMaxLanes` lines
+(`src/backend_cpu.cpp`). The width was set to 32 on a cloud Xeon. Here it is
+swept on the laptop: i7-1360P (4 P-cores + 8 E-cores, 16 logical), Windows 11,
+MSVC 14.44 Release, on mains power. Four builds of `bench_transform` differ only
+in `kMaxLanes` = 8, 16, 32, 64. Each round runs the four builds one after
+another, so drift and heat fall on all of them alike. 5 rounds on 4 threads, 3
+on 12 threads, `--benchmark_min_time=1s`, median over rounds. Raw JSON, the
+summary of every row and the script that makes it are in
+`benchmarks/results/2026-12-03_laptop_b106_lanes/`.
+
+Time relative to the current 32 lanes, true transform (`CPU/`); the separable
+transform (`CPUSeparable/`) gives the same picture within a few percent:
+
+| | 8 | 16 | 64 | 32, ms | | 8 | 16 | 64 | 32, ms |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| | **12 thr** | | | | | **4 thr** | | | |
+| f32 128³ | 1.87 | 1.00 | 1.11 | 2.42 | | 1.87 | 0.95 | 0.95 | 3.25 |
+| f32 256³ | 1.57 | **0.92** | 1.37 | 31.2 | | 1.95 | 1.16 | 1.25 | 33.8 |
+| f32 512³ | 1.19 | **0.81** | 1.03 | 356 | | 1.44 | 0.89 | 0.95 | 403 |
+| f64 128³ | **0.80** | 0.83 | 1.60 | 6.04 | | 1.14 | 0.99 | 1.20 | 5.33 |
+| f64 256³ | **0.78** | 0.74 | 1.10 | 73.8 | | 1.05 | 0.92 | 0.98 | 67.1 |
+| f64 512³ | **0.84** | 0.96 | 1.01 | 603 | | 1.08 | 1.11 | 0.92 | 633 |
+| f32 1024² | 0.90 | **0.89** | 1.15 | 2.88 | | 1.28 | 1.05 | 1.00 | 2.28 |
+| f64 1024² | **0.78** | 0.87 | 1.23 | 4.86 | | 0.98 | 1.05 | 1.00 | 3.18 |
+
+Bold: a block row of 64 bytes, one cache line (16 floats, 8 doubles).
+
+- **On 12 threads, one cache line per row wins**: 0.78–1.00 of 32 lanes in 3D,
+  0.78–0.89 in 2D at 1024². 64 lanes are worse everywhere. The spread between
+  rounds is 0–6 %, so these figures hold.
+- **On 4 threads the spread is 6–34 %** and covers the differences. The one
+  clear result is that 8 lanes in `float` are 1.3–2 times slower. MSVC's
+  OpenMP (`vcomp`, version 2.0) most likely ignores `OMP_PROC_BIND`, so the
+  four threads move between P- and E-cores. The laptop recipe in `CLAUDE.md`
+  therefore pins nothing in an MSVC build.
+- More threads do not always help. In `double`, 12 threads are slower than 4 at
+  256³ (74 vs 67 ms) and at 1024² (4.9 vs 3.2 ms). The E-cores add contention
+  on memory, not arithmetic.
+- The code still uses 32 lanes. A width of 64 / sizeof(T) is the candidate,
+  but it has to be checked on the desktop first (B-106, follow-up item).
+
+---
+
 ## Known openings
 
 - ~~The CPU backend gains almost nothing from `float`~~ — addressed by B-106
