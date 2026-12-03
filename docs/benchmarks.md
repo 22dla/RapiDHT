@@ -1454,6 +1454,37 @@ Bold: a block row of 64 bytes, one cache line (16 floats, 8 doubles).
 - The code still uses 32 lanes. A width of 64 / sizeof(T) is the candidate,
   but it has to be checked on the desktop first (B-106, follow-up item).
 
+### The same candidate on the desktop (2026-12-04): 32 lanes stay
+
+i5-12400F (6 cores, 12 logical), Ubuntu, GCC 15.2 Release, CPU-only build,
+`OMP_NUM_THREADS=6 OMP_PROC_BIND=close OMP_PLACES=cores`. Two builds of
+`bench_transform` differ only in `kMaxLanes`: 32 against `64 / sizeof(T)`.
+5 rounds, each running both builds in turn, `--benchmark_min_time=1s`, median
+over rounds. Raw JSON and `analyze.py` are in
+`benchmarks/results/2026-12-04_desktop_b106_lanes/`.
+
+Time of 64 / sizeof(T) relative to 32 lanes (spread of either build over
+rounds 0.3–7 %, except f32 256³ with 64-byte rows at 19–24 %):
+
+| | `CPU/` | `CPUSeparable/` | 32 lanes, `CPU/`, ms |
+| --- | ---: | ---: | ---: |
+| f32 128³ | 1.20 | 1.21 | 1.71 |
+| f32 256³ | 1.08 | 1.08 | 18.9 |
+| f32 512³ | **0.93** | **0.92** | 214 |
+| f64 128³ | 1.29 | 1.29 | 2.90 |
+| f64 256³ | **0.95** | **0.94** | 41.3 |
+| f64 512³ | 1.13 | 1.15 | 407 |
+| f32 1024² | 1.07 | 1.07 | 1.31 |
+| f64 1024² | **0.92** | **0.91** | 1.79 |
+
+- The 64-byte row is no general gain here: 7–9 % faster on f32 512³ and f64
+  1024², 5 % on f64 256³, but 20–29 % slower on 128³ in both precisions and
+  13–15 % slower on f64 512³. The criterion was "no worse within the noise",
+  so `kMaxLanes` stays 32 on both machines.
+- The laptop gained on 12 threads over P- and E-cores and saw nothing clear on
+  4; on 6 equal cores the gain does not carry over. Why 128³ loses most was
+  not measured.
+
 ---
 
 ## Known openings

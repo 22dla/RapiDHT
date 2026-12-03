@@ -127,8 +127,10 @@ void HartleyTransform<T>::Series1D(T* data, Direction direction)
             throw std::invalid_argument("Invalid direction");
     }
 
-    // 32 lanes measured best against 8, 16 and 64; with n = 512 a float block is 64 KiB --
-    // it stays in L1/L2 for the whole log2(n) stages. Since B-005 the lane axis
+    // 32 lanes measured best against 8, 16 and 64 (B-106: 64 / sizeof(T) wins on
+    // the laptop's 12 threads but loses up to 29 % on the desktop's 6, see
+    // docs/benchmarks.md); with n = 512 a float block is 64 KiB -- it stays in
+    // L1/L2 for the whole log2(n) stages. Since B-005 the lane axis
     // need not be a power of two: the last block of a row may be narrower.
     constexpr size_t kMaxLanes = 32;
     const size_t n = Length(direction);
